@@ -16,10 +16,10 @@ class ApiClient {
                 baseUrl: baseUrl ??
                     const String.fromEnvironment(
                       'API_BASE_URL',
-                      defaultValue: 'https://api.mediconnect.local/v1',
+                      defaultValue: 'https://mediconnect-e922.onrender.com/api/v1',
                     ),
-                connectTimeout: const Duration(seconds: 10),
-                receiveTimeout: const Duration(seconds: 15),
+                connectTimeout: const Duration(seconds: 25),
+                receiveTimeout: const Duration(seconds: 30),
                 headers: const {
                   'Accept': 'application/json',
                   'Content-Type': 'application/json',
@@ -47,9 +47,25 @@ class ApiClient {
   /// Converts a [DioException] into a domain [AppException].
   static AppException mapDioError(DioException error) {
     final status = error.response?.statusCode;
-    final detail = error.response?.data is Map<String, dynamic>
-        ? (error.response!.data['detail'] as String?)
-        : null;
+    final data = error.response?.data;
+    String? detail;
+    if (data is Map<String, dynamic>) {
+      final errObj = data['error'];
+      if (errObj is Map<String, dynamic> && errObj['message'] is String) {
+        detail = errObj['message'] as String;
+      } else if (data['detail'] is String) {
+        detail = data['detail'] as String;
+      }
+    }
+
+    if (error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout) {
+      return const AppException(
+        'Server is waking up or timed out. Please try again in a few seconds.',
+        type: AppErrorType.network,
+      );
+    }
 
     if (status == 401) {
       return AppException(

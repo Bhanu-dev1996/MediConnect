@@ -13,6 +13,10 @@ import 'package:mediconnect/data/mock/mock_payment_repository.dart';
 import 'package:mediconnect/data/mock/mock_prescription_repository.dart';
 import 'package:mediconnect/data/mock/mock_support_repository.dart';
 import 'package:mediconnect/data/mock/seed_data.dart';
+import 'package:mediconnect/data/remote/remote_auth_repository.dart';
+import 'package:mediconnect/data/remote/remote_discovery_repository.dart';
+import 'package:mediconnect/data/remote/remote_doctor_repository.dart';
+import 'package:mediconnect/data/remote/remote_notification_repository.dart';
 import 'package:mediconnect/data/repositories/appointment_repository.dart';
 import 'package:mediconnect/data/repositories/auth_repository.dart';
 import 'package:mediconnect/data/repositories/consultation_repository.dart';
@@ -25,6 +29,11 @@ import 'package:mediconnect/data/repositories/payment_repository.dart';
 import 'package:mediconnect/data/repositories/prescription_repository.dart';
 import 'package:mediconnect/data/repositories/support_repository.dart';
 
+const bool _useMockData = bool.fromEnvironment(
+  'USE_MOCK_DATA',
+  defaultValue: false,
+);
+
 /// Secure token storage & Dio client wired for Python FastAPI integration.
 final tokenStorageProvider = Provider<TokenStorage>(
   (ref) => SecureTokenStorage(),
@@ -34,22 +43,27 @@ final apiClientProvider = Provider<ApiClient>(
   (ref) => ApiClient(tokenStorage: ref.watch(tokenStorageProvider)),
 );
 
-/// Central DI providers for repositories.
-///
-/// Swap mock implementations here for Dio/FastAPI/Supabase clients in Phase 2.
+/// Fallback mock store for offline prototype modules (Phase 3+).
 final mockDataStoreProvider = Provider<MockDataStore>(
   (ref) => MockDataStore.seeded(),
 );
 
 final authRepositoryProvider = Provider<AuthRepository>(
-  (ref) => MockAuthRepository(
-    ref.watch(mockDataStoreProvider),
-    tokenStorage: ref.watch(tokenStorageProvider),
-  ),
+  (ref) => _useMockData
+      ? MockAuthRepository(
+          ref.watch(mockDataStoreProvider),
+          tokenStorage: ref.watch(tokenStorageProvider),
+        )
+      : RemoteAuthRepository(
+          ref.watch(apiClientProvider),
+          tokenStorage: ref.watch(tokenStorageProvider),
+        ),
 );
 
 final doctorRepositoryProvider = Provider<DoctorRepository>(
-  (ref) => MockDoctorRepository(ref.watch(mockDataStoreProvider)),
+  (ref) => _useMockData
+      ? MockDoctorRepository(ref.watch(mockDataStoreProvider))
+      : RemoteDoctorRepository(ref.watch(apiClientProvider)),
 );
 
 final appointmentRepositoryProvider = Provider<AppointmentRepository>(
@@ -73,7 +87,9 @@ final medicationRepositoryProvider = Provider<MedicationRepository>(
 );
 
 final notificationRepositoryProvider = Provider<NotificationRepository>(
-  (ref) => MockNotificationRepository(ref.watch(mockDataStoreProvider)),
+  (ref) => _useMockData
+      ? MockNotificationRepository(ref.watch(mockDataStoreProvider))
+      : RemoteNotificationRepository(ref.watch(apiClientProvider)),
 );
 
 final paymentRepositoryProvider = Provider<PaymentRepository>(
@@ -85,5 +101,7 @@ final supportRepositoryProvider = Provider<SupportRepository>(
 );
 
 final discoveryRepositoryProvider = Provider<DiscoveryRepository>(
-  (ref) => MockDiscoveryRepository(ref.watch(mockDataStoreProvider)),
+  (ref) => _useMockData
+      ? MockDiscoveryRepository(ref.watch(mockDataStoreProvider))
+      : RemoteDiscoveryRepository(ref.watch(apiClientProvider)),
 );
