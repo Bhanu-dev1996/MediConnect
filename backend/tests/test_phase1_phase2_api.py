@@ -1,0 +1,246 @@
+import os
+from pathlib import Path
+import pytest
+from fastapi.testclient import TestClient
+
+from app.db.database import Base, get_engine, get_session_factory, reset_engine
+from app.main import create_app
+
+
+@pytest.fixture()
+def client(tmp_path: Path):
+    db_file = tmp_path / "test_healora.db"
+    reset_engine(f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    app = create_app()
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def _register_and_auth_headers(client: TestClient, email: str, password: str = "StrongPass1!") -> dict[str, str]:
+    res = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Test Patient",
+            "email": email,
+            "password": password,
+            "phone": "+1 512 555 0199",
+        },
+    )
+    assert res.status_code == 201, res.text
+    token = res.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_healthcheck_and_auth_guard(client: TestClient):
+    res = client.get("/health")
+    assert res.status_code == 200
+    assert res.json()["status"] == "ok"
+
+    unauth = client.get("/api/v1/dashboard")
+    assert unauth.status_code == 401
+    assert unauth.json()["error"]["code"] == "http_401"
+
+
+def test_phase1_auth_verify_complete_profile_recovery_and_family(client: TestClient):
+    email = "jane.doe@healora.demo"
+    headers = _register_and_auth_headers(client, email)
+
+    me = client.get("/api/v1/profile/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["is_email_verified"] is False
+    assert me.json()["is_profile_completed"] is False
+
+    bad_otp = client.post(
+        "/api/v1/auth/verify-email",
+        json={"email": email, "otp_code": "000000"},
+    )
+    assert bad_otp.status_code == 400
+
+    verified = client.post(
+        "/api/v1/auth/verify-email",
+        json={"email": email, "otp_code": "123456"},
+    )
+    assert verified.status_code == 200
+    assert verified.json()["is_email_verified"] is True
+
+    completed = client.post(
+        "/api/v1/profile/complete",
+        headers=headers,
+        json={
+            "full_name": "Jane Doe",
+            "phone": "+1 512 555 0100",
+            "date_of_birth": "1994-03-20",
+            "gender": "Female",
+            "blood_group": "A+",
+            "allergies": ["Peanuts"],
+        },
+    )
+    assert completed.status_code == 200
+    body = completed.json()
+    assert body["is_profile_completed"] is True
+    assert body["blood_group"] == "A+"
+
+    fam = client.post(
+        "/api/v1/profile/family",
+        headers=headers,
+        json={
+            "full_name": "Sam Doe",
+            "relationship": "Sibling",
+            "blood_group": "O+",
+            "age": 29,
+        },
+    )
+    assert fam.status_code == 201
+    fam_id = fam.json()["id"]
+
+    delete_fam = client.delete(f"/api/v1/profile/family/{fam_id}", headers=headers)
+    assert delete_fam.status_code == 204
+
+    # Forgot password always returns generic non-enumerating success
+    forgot_unknown = client.post(
+        "/api/v1/auth/forgot-password",
+        json={"email": "nonexistent@healora.demo"},
+    )
+    assert forgot_unknown.status_code == 200
+
+
+def test_phase2_dashboard_search_and_discovery(client: TestClient):
+    demo = client.post("/api/v1/auth/demo-login")
+    assert demo.status_code == 200
+    headers = {"Authorization": f"Bearer {demo.json()['access_token']}"}
+
+    dash = client.get("/api/v1/dashboard", headers=headers)
+    assert dash.status_code == 200
+    d_json = dash.json()
+    assert d_json["patient"]["first_name"] == "Alex"
+    assert d_json["unread_notifications"] == 2
+    assert len(d_json["specialties"]) >= 5
+    assert len(d_json["featured_facilities"]) == 3
+    assert len(d_json["featured_articles"]) == 3
+    assert d_json["health_overview"]["heart_rate"]["value"] == 72
+
+    # Search suggestions enforce 2-character minimum
+    short_sug = client.get("/api/v1/search/suggestions?q=a", headers=headers)
+    assert short_sug.status_code == 200
+    assert short_sug.json() == {
+        "doctors": [],
+        "specialties": [],
+        "facilities": [],
+        "articles": [],
+    }
+
+    card_sug = client.get("/api/v1/search/suggestions?q=card", headers=headers)
+    assert card_sug.status_code == 200
+    assert len(card_sug.json()["doctors"]) >= 1
+    assert len(card_sug.json()["specialties"]) >= 1
+
+    # Full search + filters
+    search_res = client.get(
+        "/api/v1/search?q=&telehealth_only=true&sort=rating",
+        headers=headers,
+    )
+    assert search_res.status_code == 200
+    assert search_res.json()["counts"]["doctors"] >= 1
+    for doc in search_res.json()["doctors"]:
+        assert doc["supports_telehealth"] is True
+
+    # Specialties (15 seeded, Pediatrics discovery-only)
+    specs = client.get("/api/v1/specialties", headers=headers)
+    assert specs.status_code == 200
+    assert len(specs.json()) == 15
+    ped = [s for s in specs.json() if s["name"] == "Pediatrics"][0]
+    assert ped["is_discovery_only"] is True
+
+    # Facilities + associated doctors
+    facs = client.get("/api/v1/facilities?category=diagnostic_center", headers=headers)
+    assert facs.status_code == 200
+    assert facs.json()[0]["name"] == "Nova Diagnostics"
+
+    fac_docs = client.get("/api/v1/facilities/fac-001/doctors", headers=headers)
+    assert fac_docs.status_code == 200
+    assert len(fac_docs.json()) >= 2
+
+
+def test_phase2_notifications_health_and_articles_with_user_isolation(client: TestClient):
+    demo = client.post("/api/v1/auth/demo-login")
+    demo_headers = {"Authorization": f"Bearer {demo.json()['access_token']}"}
+
+    # Separate registered user for authorization isolation checks
+    other_headers = _register_and_auth_headers(client, "other.user@healora.demo")
+
+    # Notifications unread count & mark all read
+    inbox = client.get("/api/v1/notifications", headers=demo_headers)
+    assert inbox.status_code == 200
+    assert len(inbox.json()) == 4
+    first_id = inbox.json()[0]["id"]
+
+    # Other user cannot read/patch/delete demo user's notification
+    isolated_patch = client.patch(
+        f"/api/v1/notifications/{first_id}/read", headers=other_headers
+    )
+    assert isolated_patch.status_code == 404
+
+    mark_one = client.patch(
+        f"/api/v1/notifications/{first_id}/read", headers=demo_headers
+    )
+    assert mark_one.status_code == 200
+    assert mark_one.json()["is_read"] is True
+
+    unread = client.get("/api/v1/notifications/unread-count", headers=demo_headers)
+    assert unread.json()["unread_count"] == 1
+
+    # Health reading validation & CRUD
+    bad_bp = client.post(
+        "/api/v1/health/readings",
+        headers=demo_headers,
+        json={
+            "metric_type": "blood_pressure",
+            "unit": "mmHg",
+            "value": 80,
+            "secondary_value": 120,
+        },
+    )
+    assert bad_bp.status_code == 422
+
+    added_bp = client.post(
+        "/api/v1/health/readings",
+        headers=demo_headers,
+        json={
+            "metric_type": "blood_pressure",
+            "unit": "mmHg",
+            "value": 124,
+            "secondary_value": 82,
+            "measurement_context": "Resting",
+        },
+    )
+    assert added_bp.status_code == 201
+    bp_id = added_bp.json()["id"]
+
+    # Other user cannot delete demo user's health reading
+    isolated_del = client.delete(f"/api/v1/health/readings/{bp_id}", headers=other_headers)
+    assert isolated_del.status_code == 404
+
+    patched = client.patch(
+        f"/api/v1/health/readings/{bp_id}",
+        headers=demo_headers,
+        json={"value": 119, "notes": "Retested"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["value"] == 119
+
+    # Articles & Bookmarks
+    cats = client.get("/api/v1/articles/categories", headers=demo_headers)
+    assert cats.status_code == 200
+    assert len(cats.json()) == 8
+
+    bm_add = client.post("/api/v1/articles/art-002/bookmark", headers=demo_headers)
+    assert bm_add.status_code == 201
+    assert bm_add.json()["is_bookmarked"] is True
+
+    bms = client.get("/api/v1/articles/bookmarks", headers=demo_headers)
+    assert bms.status_code == 200
+    assert [a["id"] for a in bms.json()] == ["art-002"]
+
+    bm_del = client.delete("/api/v1/articles/art-002/bookmark", headers=demo_headers)
+    assert bm_del.status_code == 200
+    assert bm_del.json()["is_bookmarked"] is False

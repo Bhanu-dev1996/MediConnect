@@ -1,0 +1,380 @@
+from datetime import timedelta
+import secrets
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.deps import get_current_user, record_audit
+from app.core.security import (
+    create_access_token,
+    create_refresh_token,
+    hash_password,
+    verify_password,
+)
+from app.db.database import get_db
+from app.db.models import FamilyMemberRecord, Profile, UserPreference
+from app.db.seed import DEMO_USER_EMAIL
+from app.schemas.models import (
+    AuthTokenResponse,
+    CompleteProfileRequest,
+    FamilyMemberCreate,
+    FamilyMemberOut,
+    ForgotPasswordRequest,
+    LoginRequest,
+    MessageResponse,
+    PatientProfileOut,
+    PreferencesOut,
+    PreferencesUpdateRequest,
+    RegisterRequest,
+    ResetPasswordRequest,
+    VerifyEmailRequest,
+)
+
+router = APIRouter(tags=["Phase 1: Auth & Profile"])
+
+
+async def _build_profile_out(db: AsyncSession, user: Profile) -> PatientProfileOut:
+    members = (
+        await db.scalars(
+            select(FamilyMemberRecord)
+            .where(FamilyMemberRecord.user_id == user.id)
+            .order_by(FamilyMemberRecord.created_at.asc())
+        )
+    ).all()
+    return PatientProfileOut(
+        id=user.id,
+        full_name=user.full_name,
+        email=user.email,
+        phone=user.phone,
+        date_of_birth=user.date_of_birth,
+        gender=user.gender,
+        blood_group=user.blood_group,
+        allergies=list(user.allergies or []),
+        avatar_url=user.avatar_url,
+        is_email_verified=user.is_email_verified,
+        is_profile_completed=user.is_profile_completed,
+        family_members=[FamilyMemberOut.model_validate(m) for m in members],
+    )
+
+
+@router.post(
+    "/auth/register",
+    response_model=AuthTokenResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def register(
+    payload: RegisterRequest,
+    db: AsyncSession = Depends(get_db),
+) -> AuthTokenResponse:
+    normalized_email = payload.email.strip().lower()
+    existing = await db.scalar(
+        select(Profile).where(Profile.email == normalized_email)
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists.",
+        )
+
+    otp = "123456"
+    user = Profile(
+        full_name=payload.full_name.strip(),
+        email=normalized_email,
+        password_hash=hash_password(payload.password),
+        phone=payload.phone.strip(),
+        is_email_verified=False,
+        is_profile_completed=False,
+        verification_otp=otp,
+    )
+    db.add(user)
+    await db.flush()
+    db.add(UserPreference(user_id=user.id))
+    await record_audit(
+        db, user_id=user.id, action="auth.register", resource_type="profile", resource_id=user.id
+    )
+    await db.commit()
+    await db.refresh(user)
+
+    return AuthTokenResponse(
+        access_token=create_access_token(user.id, user.email),
+        refresh_token=create_refresh_token(user.id, user.email),
+        patient=await _build_profile_out(db, user),
+        demo_otp=otp,
+    )
+
+
+@router.post("/auth/login", response_model=AuthTokenResponse)
+async def login(
+    payload: LoginRequest,
+    db: AsyncSession = Depends(get_db),
+) -> AuthTokenResponse:
+    normalized_email = payload.email.strip().lower()
+    user = await db.scalar(
+        select(Profile).where(Profile.email == normalized_email)
+    )
+    if user is None or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password.",
+        )
+
+    expires = timedelta(days=7) if payload.remember_me else timedelta(hours=1)
+    await record_audit(
+        db, user_id=user.id, action="auth.login", resource_type="profile", resource_id=user.id
+    )
+    await db.commit()
+    return AuthTokenResponse(
+        access_token=create_access_token(user.id, user.email, expires_delta=expires),
+        refresh_token=create_refresh_token(user.id, user.email),
+        patient=await _build_profile_out(db, user),
+    )
+
+
+@router.post("/auth/demo-login", response_model=AuthTokenResponse)
+async def demo_login(db: AsyncSession = Depends(get_db)) -> AuthTokenResponse:
+    user = await db.scalar(
+        select(Profile).where(Profile.email == DEMO_USER_EMAIL)
+    )
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Demo patient profile is not seeded.",
+        )
+    return AuthTokenResponse(
+        access_token=create_access_token(user.id, user.email),
+        refresh_token=create_refresh_token(user.id, user.email),
+        patient=await _build_profile_out(db, user),
+    )
+
+
+@router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    await record_audit(
+        db,
+        user_id=current_user.id,
+        action="auth.logout",
+        resource_type="profile",
+        resource_id=current_user.id,
+    )
+    await db.commit()
+
+
+@router.post("/auth/verify-email", response_model=PatientProfileOut)
+async def verify_email(
+    payload: VerifyEmailRequest,
+    db: AsyncSession = Depends(get_db),
+) -> PatientProfileOut:
+    user = await db.scalar(
+        select(Profile).where(Profile.email == payload.email.strip().lower())
+    )
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Account not found.",
+        )
+    expected = user.verification_otp or "123456"
+    if payload.otp_code.strip() != expected:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid verification code.",
+        )
+    user.is_email_verified = True
+    user.verification_otp = None
+    await record_audit(
+        db,
+        user_id=user.id,
+        action="auth.verify_email",
+        resource_type="profile",
+        resource_id=user.id,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return await _build_profile_out(db, user)
+
+
+@router.post("/auth/resend-verification", response_model=MessageResponse)
+async def resend_verification(
+    payload: ForgotPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    user = await db.scalar(
+        select(Profile).where(Profile.email == payload.email.strip().lower())
+    )
+    if user is not None and not user.is_email_verified:
+        user.verification_otp = "123456"
+        await db.commit()
+    return MessageResponse(
+        message="If an unverified account exists for that email, a verification link has been sent."
+    )
+
+
+@router.post("/auth/forgot-password", response_model=MessageResponse)
+async def forgot_password(
+    payload: ForgotPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    user = await db.scalar(
+        select(Profile).where(Profile.email == payload.email.strip().lower())
+    )
+    if user is not None:
+        user.recovery_token = secrets.token_hex(6)
+        await record_audit(
+            db,
+            user_id=user.id,
+            action="auth.forgot_password",
+            resource_type="profile",
+            resource_id=user.id,
+        )
+        await db.commit()
+    return MessageResponse(
+        message="If an account matches this email, password reset instructions have been sent."
+    )
+
+
+@router.post("/auth/reset-password", response_model=MessageResponse)
+async def reset_password(
+    payload: ResetPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    user = await db.scalar(
+        select(Profile).where(Profile.email == payload.email.strip().lower())
+    )
+    if (
+        user is None
+        or not user.recovery_token
+        or payload.recovery_token.strip() != user.recovery_token
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Reset link is invalid or expired.",
+        )
+    user.password_hash = hash_password(payload.new_password)
+    user.recovery_token = None
+    await record_audit(
+        db,
+        user_id=user.id,
+        action="auth.reset_password",
+        resource_type="profile",
+        resource_id=user.id,
+    )
+    await db.commit()
+    return MessageResponse(message="Password updated successfully.")
+
+
+@router.get("/profile/me", response_model=PatientProfileOut)
+async def get_my_profile(
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PatientProfileOut:
+    return await _build_profile_out(db, current_user)
+
+
+@router.post("/profile/complete", response_model=PatientProfileOut)
+@router.patch("/profile/me", response_model=PatientProfileOut)
+async def complete_or_update_profile(
+    payload: CompleteProfileRequest,
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PatientProfileOut:
+    current_user.full_name = payload.full_name.strip()
+    current_user.phone = payload.phone.strip()
+    if payload.date_of_birth is not None:
+        current_user.date_of_birth = payload.date_of_birth
+    if payload.gender is not None:
+        current_user.gender = payload.gender
+    current_user.blood_group = payload.blood_group
+    current_user.allergies = payload.allergies
+    current_user.is_profile_completed = True
+    await record_audit(
+        db,
+        user_id=current_user.id,
+        action="profile.update",
+        resource_type="profile",
+        resource_id=current_user.id,
+    )
+    await db.commit()
+    await db.refresh(current_user)
+    return await _build_profile_out(db, current_user)
+
+
+@router.post(
+    "/profile/family",
+    response_model=FamilyMemberOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_family_member(
+    payload: FamilyMemberCreate,
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> FamilyMemberOut:
+    member = FamilyMemberRecord(
+        user_id=current_user.id,
+        full_name=payload.full_name.strip(),
+        relationship=payload.relationship.strip(),
+        blood_group=payload.blood_group,
+        age=payload.age,
+    )
+    db.add(member)
+    await db.commit()
+    await db.refresh(member)
+    return FamilyMemberOut.model_validate(member)
+
+
+@router.delete(
+    "/profile/family/{member_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def remove_family_member(
+    member_id: str,
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    member = await db.get(FamilyMemberRecord, member_id)
+    if member is None or member.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Family member not found.",
+        )
+    await db.delete(member)
+    await db.commit()
+
+
+@router.get("/preferences", response_model=PreferencesOut)
+async def get_preferences(
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PreferencesOut:
+    prefs = await db.get(UserPreference, current_user.id)
+    if prefs is None:
+        prefs = UserPreference(user_id=current_user.id)
+        db.add(prefs)
+        await db.commit()
+        await db.refresh(prefs)
+    return PreferencesOut.model_validate(prefs)
+
+
+@router.patch("/preferences", response_model=PreferencesOut)
+async def update_preferences(
+    payload: PreferencesUpdateRequest,
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PreferencesOut:
+    prefs = await db.get(UserPreference, current_user.id)
+    if prefs is None:
+        prefs = UserPreference(user_id=current_user.id)
+        db.add(prefs)
+    if payload.theme_mode is not None:
+        prefs.theme_mode = payload.theme_mode
+    if payload.selected_city is not None:
+        prefs.selected_city = payload.selected_city
+    if payload.appointment_reminders is not None:
+        prefs.appointment_reminders = payload.appointment_reminders
+    if payload.medication_reminders is not None:
+        prefs.medication_reminders = payload.medication_reminders
+    await db.commit()
+    await db.refresh(prefs)
+    return PreferencesOut.model_validate(prefs)

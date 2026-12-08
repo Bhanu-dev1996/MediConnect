@@ -1,0 +1,89 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mediconnect/core/network/api_client.dart';
+import 'package:mediconnect/core/storage/token_storage.dart';
+import 'package:mediconnect/data/mock/mock_appointment_repository.dart';
+import 'package:mediconnect/data/mock/mock_auth_repository.dart';
+import 'package:mediconnect/data/mock/mock_consultation_repository.dart';
+import 'package:mediconnect/data/mock/mock_discovery_repository.dart';
+import 'package:mediconnect/data/mock/mock_doctor_repository.dart';
+import 'package:mediconnect/data/mock/mock_medical_record_repository.dart';
+import 'package:mediconnect/data/mock/mock_medication_repository.dart';
+import 'package:mediconnect/data/mock/mock_notification_repository.dart';
+import 'package:mediconnect/data/mock/mock_payment_repository.dart';
+import 'package:mediconnect/data/mock/mock_prescription_repository.dart';
+import 'package:mediconnect/data/mock/mock_support_repository.dart';
+import 'package:mediconnect/data/mock/seed_data.dart';
+import 'package:mediconnect/data/repositories/appointment_repository.dart';
+import 'package:mediconnect/data/repositories/auth_repository.dart';
+import 'package:mediconnect/data/repositories/consultation_repository.dart';
+import 'package:mediconnect/data/repositories/discovery_repository.dart';
+import 'package:mediconnect/data/repositories/doctor_repository.dart';
+import 'package:mediconnect/data/repositories/medical_record_repository.dart';
+import 'package:mediconnect/data/repositories/medication_repository.dart';
+import 'package:mediconnect/data/repositories/notification_repository.dart';
+import 'package:mediconnect/data/repositories/payment_repository.dart';
+import 'package:mediconnect/data/repositories/prescription_repository.dart';
+import 'package:mediconnect/data/repositories/support_repository.dart';
+
+/// Secure token storage & Dio client wired for Python FastAPI integration.
+final tokenStorageProvider = Provider<TokenStorage>(
+  (ref) => SecureTokenStorage(),
+);
+
+final apiClientProvider = Provider<ApiClient>(
+  (ref) => ApiClient(tokenStorage: ref.watch(tokenStorageProvider)),
+);
+
+/// Central DI providers for repositories.
+///
+/// Swap mock implementations here for Dio/FastAPI/Supabase clients in Phase 2.
+final mockDataStoreProvider = Provider<MockDataStore>(
+  (ref) => MockDataStore.seeded(),
+);
+
+final authRepositoryProvider = Provider<AuthRepository>(
+  (ref) => MockAuthRepository(
+    ref.watch(mockDataStoreProvider),
+    tokenStorage: ref.watch(tokenStorageProvider),
+  ),
+);
+
+final doctorRepositoryProvider = Provider<DoctorRepository>(
+  (ref) => MockDoctorRepository(ref.watch(mockDataStoreProvider)),
+);
+
+final appointmentRepositoryProvider = Provider<AppointmentRepository>(
+  (ref) => MockAppointmentRepository(ref.watch(mockDataStoreProvider)),
+);
+
+final medicalRecordRepositoryProvider = Provider<MedicalRecordRepository>(
+  (ref) => MockMedicalRecordRepository(ref.watch(mockDataStoreProvider)),
+);
+
+final prescriptionRepositoryProvider = Provider<PrescriptionRepository>(
+  (ref) => MockPrescriptionRepository(ref.watch(mockDataStoreProvider)),
+);
+
+final consultationRepositoryProvider = Provider<ConsultationRepository>(
+  (ref) => MockConsultationRepository(ref.watch(mockDataStoreProvider)),
+);
+
+final medicationRepositoryProvider = Provider<MedicationRepository>(
+  (ref) => MockMedicationRepository(ref.watch(mockDataStoreProvider)),
+);
+
+final notificationRepositoryProvider = Provider<NotificationRepository>(
+  (ref) => MockNotificationRepository(ref.watch(mockDataStoreProvider)),
+);
+
+final paymentRepositoryProvider = Provider<PaymentRepository>(
+  (ref) => MockPaymentRepository(ref.watch(mockDataStoreProvider)),
+);
+
+final supportRepositoryProvider = Provider<SupportRepository>(
+  (ref) => MockSupportRepository(ref.watch(mockDataStoreProvider)),
+);
+
+final discoveryRepositoryProvider = Provider<DiscoveryRepository>(
+  (ref) => MockDiscoveryRepository(ref.watch(mockDataStoreProvider)),
+);
