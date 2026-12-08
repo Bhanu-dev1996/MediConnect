@@ -1,4 +1,5 @@
 from collections.abc import AsyncGenerator
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -18,17 +19,32 @@ class Base(DeclarativeBase):
 def normalize_async_database_url(url: str) -> str:
     trimmed = url.strip()
     if trimmed.startswith("postgres://"):
-        return "postgresql+asyncpg://" + trimmed[len("postgres://") :]
-    if trimmed.startswith("postgresql://"):
-        return "postgresql+asyncpg://" + trimmed[len("postgresql://") :]
+        trimmed = "postgresql+asyncpg://" + trimmed[len("postgres://") :]
+    elif trimmed.startswith("postgresql://"):
+        trimmed = "postgresql+asyncpg://" + trimmed[len("postgresql://") :]
+
+    if trimmed.startswith("postgresql+asyncpg://"):
+        parsed = urlparse(trimmed)
+        if parsed.query:
+            filtered = [
+                (k, v)
+                for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+                if k.lower() != "sslmode"
+            ]
+            trimmed = urlunparse(parsed._replace(query=urlencode(filtered)))
     return trimmed
 
 
 def create_engine_and_session(
     database_url: str | None = None,
 ) -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
-    url = normalize_async_database_url(database_url or get_settings().database_url)
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    raw_url = (database_url or get_settings().database_url).strip()
+    url = normalize_async_database_url(raw_url)
+    connect_args: dict[str, object] = {}
+    if url.startswith("sqlite"):
+        connect_args["check_same_thread"] = False
+    elif "sslmode=require" in raw_url.lower():
+        connect_args["ssl"] = "require"
     engine = create_async_engine(url, echo=False, connect_args=connect_args)
     session_factory = async_sessionmaker(
         bind=engine,

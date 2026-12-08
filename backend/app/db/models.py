@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,7 +29,7 @@ def _uuid() -> str:
 class Profile(Base):
     __tablename__ = "profiles"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
     full_name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
@@ -51,9 +52,9 @@ class Profile(Base):
 class FamilyMemberRecord(Base):
     __tablename__ = "family_members"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
     )
     full_name: Mapped[str] = mapped_column(String(120))
     relationship: Mapped[str] = mapped_column(String(60))
@@ -66,7 +67,7 @@ class UserPreference(Base):
     __tablename__ = "user_preferences"
 
     user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True
     )
     theme_mode: Mapped[str] = mapped_column(String(16), default="light")
     selected_city: Mapped[str] = mapped_column(String(80), default="Austin, TX")
@@ -114,7 +115,7 @@ class DoctorSpecialty(Base):
     __tablename__ = "doctor_specialties"
     __table_args__ = (UniqueConstraint("doctor_id", "specialty_id"),)
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
     doctor_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("doctors.id", ondelete="CASCADE"), index=True
     )
@@ -145,7 +146,7 @@ class FacilityDoctor(Base):
     __tablename__ = "facility_doctors"
     __table_args__ = (UniqueConstraint("facility_id", "doctor_id"),)
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
     facility_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("facilities.id", ondelete="CASCADE"), index=True
     )
@@ -158,7 +159,7 @@ class FacilitySpecialty(Base):
     __tablename__ = "facility_specialties"
     __table_args__ = (UniqueConstraint("facility_id", "specialty_id"),)
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
     facility_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("facilities.id", ondelete="CASCADE"), index=True
     )
@@ -170,9 +171,9 @@ class FacilitySpecialty(Base):
 class NotificationRecord(Base):
     __tablename__ = "notifications"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
     )
     title: Mapped[str] = mapped_column(String(160))
     message: Mapped[str] = mapped_column(Text)
@@ -189,9 +190,9 @@ class NotificationRecord(Base):
 class HealthReadingRecord(Base):
     __tablename__ = "health_readings"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
     )
     metric_type: Mapped[str] = mapped_column(String(40), index=True)
     unit: Mapped[str] = mapped_column(String(24))
@@ -244,9 +245,9 @@ class ArticleBookmarkRecord(Base):
     __tablename__ = "article_bookmarks"
     __table_args__ = (UniqueConstraint("user_id", "article_id"),)
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
     )
     article_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("articles.id", ondelete="CASCADE"), index=True
@@ -257,8 +258,8 @@ class ArticleBookmarkRecord(Base):
 class AuditLogRecord(Base):
     __tablename__ = "audit_logs"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True, index=True)
     action: Mapped[str] = mapped_column(String(80))
     resource_type: Mapped[str] = mapped_column(String(60))
     resource_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
