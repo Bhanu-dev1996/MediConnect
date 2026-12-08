@@ -411,6 +411,7 @@ async def seed_demo_data(session: AsyncSession) -> None:
             is_profile_completed=True,
         )
         session.add(demo_user)
+        await session.flush()
         session.add(UserPreference(user_id=DEMO_USER_ID))
         session.add(
             FamilyMemberRecord(
