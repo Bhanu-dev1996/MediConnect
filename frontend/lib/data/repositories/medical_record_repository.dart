@@ -24,4 +24,8 @@ abstract class MedicalRecordRepository {
     required String summary,
     String? attachmentLabel,
   });
+
+  Future<MedicalRecord> updateRecord(MedicalRecord record);
+
+  Future<void> deleteRecord(String recordId);
 }

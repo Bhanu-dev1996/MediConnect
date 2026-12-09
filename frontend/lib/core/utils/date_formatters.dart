@@ -8,7 +8,8 @@ class DateFormatters {
   static final DateFormat _time = DateFormat('h:mm a');
   static final DateFormat _dateTime = DateFormat('EEE, MMM d • h:mm a');
   static final NumberFormat _currency = NumberFormat.currency(
-    symbol: '\$',
+    locale: 'en_IN',
+    symbol: '₹',
     decimalDigits: 0,
   );
 

@@ -278,7 +278,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen>
                               children: [
                                 for (final fee in [100.0, 150.0, 200.0])
                                   ChoiceChip(
-                                    label: Text('≤ \$${fee.round()}'),
+                                    label: Text('≤ ₹${fee.round()}'),
                                     selected: draft.maxFee == fee,
                                     onSelected: (_) => setSheetState(
                                       () => draft = draft.copyWith(
@@ -677,7 +677,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen>
                         if (filter.availableOnly)
                           const Chip(label: Text('Available')),
                         if (filter.maxFee != null)
-                          Chip(label: Text('≤ \$${filter.maxFee!.round()}')),
+                          Chip(label: Text('≤ ₹${filter.maxFee!.round()}')),
                         if (filter.minExperienceYears != null)
                           Chip(label: Text('${filter.minExperienceYears}+ yrs')),
                         if (filter.facilityCategory != null)

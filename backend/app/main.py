@@ -15,7 +15,20 @@ from app.core.reset_page import render_reset_password_html, render_verify_email_
 from app.db.database import Base, get_db, get_engine, get_session_factory
 from app.db.models import Profile
 from app.db.seed import seed_demo_data
-from app.routers import articles, auth, dashboard, discovery, health, notifications, search
+from app.routers import (
+    appointments,
+    articles,
+    auth,
+    care_hub,
+    consultations,
+    dashboard,
+    discovery,
+    health,
+    medications,
+    notifications,
+    records,
+    search,
+)
 
 
 @asynccontextmanager
@@ -168,6 +181,11 @@ def create_app() -> FastAPI:
     app.include_router(notifications.router, prefix=prefix)
     app.include_router(health.router, prefix=prefix)
     app.include_router(articles.router, prefix=prefix)
+    app.include_router(appointments.router, prefix=prefix)
+    app.include_router(medications.router, prefix=prefix)
+    app.include_router(records.router, prefix=prefix)
+    app.include_router(consultations.router, prefix=prefix)
+    app.include_router(care_hub.router, prefix=prefix)
 
     return app
 

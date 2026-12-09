@@ -1,9 +1,16 @@
 import 'package:mediconnect/domain/models/app_notification.dart';
+import 'package:mediconnect/domain/models/appointment.dart';
+import 'package:mediconnect/domain/models/consultation_message.dart';
 import 'package:mediconnect/domain/models/doctor.dart';
 import 'package:mediconnect/domain/models/facility.dart';
 import 'package:mediconnect/domain/models/health_article.dart';
 import 'package:mediconnect/domain/models/health_reading.dart';
+import 'package:mediconnect/domain/models/medical_record.dart';
+import 'package:mediconnect/domain/models/medication_schedule.dart';
 import 'package:mediconnect/domain/models/patient.dart';
+import 'package:mediconnect/domain/models/payment_invoice.dart';
+import 'package:mediconnect/domain/models/prescription.dart';
+import 'package:mediconnect/domain/models/support_ticket.dart';
 
 const List<int> _doctorAccentPalette = [
   0xFF0F8B8D,
@@ -40,6 +47,7 @@ Patient patientFromJson(Map<String, dynamic> json) {
         .map((e) => e.toString())
         .toList(),
     gender: json['gender'] as String?,
+    avatarUrl: json['avatar_url'] as String?,
     familyMembers: rawMembers
         .whereType<Map<String, dynamic>>()
         .map(familyMemberFromJson)
@@ -224,5 +232,211 @@ AppNotification notificationFromJson(
     createdAt: DateTime.parse(json['created_at'] as String).toLocal(),
     isRead: (json['is_read'] as bool?) ?? false,
     targetRoute: json['action_route'] as String?,
+  );
+}
+
+VisitType visitTypeFromApi(String raw) {
+  return raw.toLowerCase() == 'in_person' ? VisitType.inPerson : VisitType.video;
+}
+
+String visitTypeToApi(VisitType visitType) {
+  return visitType == VisitType.inPerson ? 'in_person' : 'video';
+}
+
+AppointmentStatus appointmentStatusFromApi(String raw) {
+  return switch (raw.toLowerCase()) {
+    'confirmed' => AppointmentStatus.confirmed,
+    'in_progress' => AppointmentStatus.inProgress,
+    'completed' => AppointmentStatus.completed,
+    'cancelled' => AppointmentStatus.cancelled,
+    _ => AppointmentStatus.confirmed,
+  };
+}
+
+Appointment appointmentFromJson(Map<String, dynamic> json) {
+  return Appointment(
+    id: json['id'] as String,
+    patientId: (json['patient_id'] as String?) ?? '',
+    doctorId: json['doctor_id'] as String,
+    doctorName: json['doctor_name'] as String,
+    doctorSpecialty: json['doctor_specialty'] as String,
+    scheduledAt: DateTime.parse(json['scheduled_at'] as String).toLocal(),
+    visitType: visitTypeFromApi((json['visit_type'] as String?) ?? 'video'),
+    status: appointmentStatusFromApi((json['status'] as String?) ?? 'confirmed'),
+    reason: (json['reason'] as String?) ?? '',
+    feeAmount: (json['fee_amount'] as num?)?.toDouble() ?? 0.0,
+  );
+}
+
+DoseTimeSlot doseTimeSlotFromApi(String raw) {
+  return switch (raw.toLowerCase()) {
+    'morning' => DoseTimeSlot.morning,
+    'afternoon' => DoseTimeSlot.afternoon,
+    'evening' => DoseTimeSlot.evening,
+    'bedtime' => DoseTimeSlot.bedtime,
+    _ => DoseTimeSlot.morning,
+  };
+}
+
+MedicationSchedule medicationScheduleFromJson(Map<String, dynamic> json) {
+  return MedicationSchedule(
+    id: json['id'] as String,
+    patientId: (json['patient_id'] as String?) ?? '',
+    medicationName: json['medication_name'] as String,
+    dosage: json['dosage'] as String,
+    timeSlot: doseTimeSlotFromApi((json['time_slot'] as String?) ?? 'morning'),
+    scheduledTimeLabel: json['scheduled_time_label'] as String,
+    reminderEnabled: (json['reminder_enabled'] as bool?) ?? true,
+    takenToday: (json['taken_today'] as bool?) ?? false,
+  );
+}
+
+RecordCategory recordCategoryFromApi(String raw) {
+  return switch (raw.toLowerCase()) {
+    'lab_result' => RecordCategory.labResult,
+    'visit_summary' => RecordCategory.visitSummary,
+    'imaging' => RecordCategory.imaging,
+    'vitals' => RecordCategory.vitals,
+    _ => RecordCategory.labResult,
+  };
+}
+
+String recordCategoryToApi(RecordCategory category) {
+  return switch (category) {
+    RecordCategory.labResult => 'lab_result',
+    RecordCategory.visitSummary => 'visit_summary',
+    RecordCategory.imaging => 'imaging',
+    RecordCategory.vitals => 'vitals',
+  };
+}
+
+MedicalRecord medicalRecordFromJson(Map<String, dynamic> json) {
+  final rawFindings = json['findings'] as List<dynamic>? ?? const [];
+  final findings = rawFindings.whereType<Map<String, dynamic>>().map((f) {
+    return RecordFinding(
+      label: f['label'] as String,
+      value: f['value'] as String,
+      unit: f['unit'] as String?,
+      referenceRange: f['reference_range'] as String?,
+      isAbnormal: (f['is_abnormal'] as bool?) ?? false,
+    );
+  }).toList();
+
+  return MedicalRecord(
+    id: json['id'] as String,
+    patientId: (json['patient_id'] as String?) ?? '',
+    title: json['title'] as String,
+    category: recordCategoryFromApi((json['category'] as String?) ?? 'lab_result'),
+    providerName: json['provider_name'] as String,
+    facilityName: (json['facility_name'] as String?) ?? 'Patient Uploaded',
+    recordedDate: DateTime.parse(json['recorded_date'] as String).toLocal(),
+    summary: json['summary'] as String,
+    findings: findings,
+    attachmentLabel: json['attachment_label'] as String?,
+  );
+}
+
+MessageSender messageSenderFromApi(String raw) {
+  return switch (raw.toLowerCase()) {
+    'patient' => MessageSender.patient,
+    'doctor' => MessageSender.doctor,
+    _ => MessageSender.system,
+  };
+}
+
+ConsultationMessage consultationMessageFromJson(Map<String, dynamic> json) {
+  return ConsultationMessage(
+    id: json['id'] as String,
+    appointmentId: json['appointment_id'] as String,
+    sender: messageSenderFromApi((json['sender'] as String?) ?? 'system'),
+    senderName: json['sender_name'] as String,
+    content: json['content'] as String,
+    sentAt: DateTime.parse(json['sent_at'] as String).toLocal(),
+  );
+}
+
+PrescriptionStatus prescriptionStatusFromApi(String raw) {
+  return switch (raw.toLowerCase()) {
+    'active' => PrescriptionStatus.active,
+    'refill_requested' => PrescriptionStatus.refillRequested,
+    'completed' => PrescriptionStatus.completed,
+    'expired' => PrescriptionStatus.expired,
+    _ => PrescriptionStatus.active,
+  };
+}
+
+Prescription prescriptionFromJson(Map<String, dynamic> json) {
+  return Prescription(
+    id: json['id'] as String,
+    patientId: (json['patient_id'] as String?) ?? '',
+    doctorName: json['doctor_name'] as String,
+    medicationName: json['medication_name'] as String,
+    dosage: json['dosage'] as String,
+    frequency: json['frequency'] as String,
+    instructions: json['instructions'] as String,
+    refillsRemaining: (json['refills_remaining'] as num).toInt(),
+    status: prescriptionStatusFromApi((json['status'] as String?) ?? 'active'),
+    issuedDate: DateTime.parse(json['issued_date'] as String).toLocal(),
+    expiryDate: DateTime.parse(json['expiry_date'] as String).toLocal(),
+  );
+}
+
+PaymentMethod paymentMethodFromApi(String raw) {
+  return switch (raw.toLowerCase()) {
+    'card' => PaymentMethod.card,
+    'upi' => PaymentMethod.upi,
+    'insurance' => PaymentMethod.insurance,
+    _ => PaymentMethod.card,
+  };
+}
+
+String paymentMethodToApi(PaymentMethod method) {
+  return switch (method) {
+    PaymentMethod.card => 'card',
+    PaymentMethod.upi => 'upi',
+    PaymentMethod.insurance => 'insurance',
+  };
+}
+
+PaymentStatus paymentStatusFromApi(String raw) {
+  return switch (raw.toLowerCase()) {
+    'paid' => PaymentStatus.paid,
+    'pending' => PaymentStatus.pending,
+    'refunded' => PaymentStatus.refunded,
+    _ => PaymentStatus.paid,
+  };
+}
+
+PaymentInvoice paymentInvoiceFromJson(Map<String, dynamic> json) {
+  return PaymentInvoice(
+    id: json['id'] as String,
+    patientId: (json['patient_id'] as String?) ?? '',
+    appointmentId: json['appointment_id'] as String,
+    title: json['title'] as String,
+    doctorName: json['doctor_name'] as String,
+    amount: (json['amount'] as num).toDouble(),
+    method: paymentMethodFromApi((json['method'] as String?) ?? 'card'),
+    status: paymentStatusFromApi((json['status'] as String?) ?? 'paid'),
+    issuedAt: DateTime.parse(json['issued_at'] as String).toLocal(),
+    methodDetail: json['method_detail'] as String?,
+  );
+}
+
+FaqItem faqItemFromJson(Map<String, dynamic> json) {
+  return FaqItem(
+    id: json['id'] as String,
+    category: json['category'] as String,
+    question: json['question'] as String,
+    answer: json['answer'] as String,
+  );
+}
+
+SupportTicket supportTicketFromJson(Map<String, dynamic> json) {
+  return SupportTicket(
+    id: json['id'] as String,
+    subject: json['subject'] as String,
+    category: json['category'] as String,
+    message: json['message'] as String,
+    createdAt: DateTime.parse(json['created_at'] as String).toLocal(),
   );
 }

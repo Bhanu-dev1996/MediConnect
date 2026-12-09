@@ -400,6 +400,41 @@ class RemoteAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<Patient> uploadProfileAvatar({
+    required List<int> bytes,
+    required String filename,
+  }) async {
+    try {
+      final formData = FormData.fromMap({
+        'file': MultipartFile.fromBytes(
+          bytes,
+          filename: filename.isEmpty ? 'avatar.jpg' : filename,
+        ),
+      });
+      final response = await _client.dio.post<Map<String, dynamic>>(
+        '/profile/avatar',
+        data: formData,
+        options: Options(contentType: Headers.multipartFormDataContentType),
+      );
+      return patientFromJson(response.data!);
+    } on DioException catch (e) {
+      throw ApiClient.mapDioError(e);
+    }
+  }
+
+  @override
+  Future<Patient> removeProfileAvatar() async {
+    try {
+      final response = await _client.dio.delete<Map<String, dynamic>>(
+        '/profile/avatar',
+      );
+      return patientFromJson(response.data!);
+    } on DioException catch (e) {
+      throw ApiClient.mapDioError(e);
+    }
+  }
+
+  @override
   Future<Patient> addFamilyMember(FamilyMember member) async {
     try {
       await _client.dio.post<Map<String, dynamic>>(

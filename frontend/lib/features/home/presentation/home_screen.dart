@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
+import 'package:mediconnect/core/widgets/patient_avatar.dart';
 import 'package:mediconnect/domain/models/appointment.dart';
 import 'package:mediconnect/domain/models/doctor.dart';
 import 'package:mediconnect/domain/models/facility.dart';
@@ -108,6 +109,7 @@ class HomeScreen extends ConsumerWidget {
                 children: [
                   _DashboardHeader(
                     initials: initials,
+                    avatarUrl: patient?.avatarUrl,
                     greeting: greeting,
                     fullName: patient?.fullName ?? 'Alex Morgan',
                     unreadCount: unreadCount,
@@ -127,7 +129,7 @@ class HomeScreen extends ConsumerWidget {
                   _HeroBanner(
                     isDark: isDark,
                     isTablet: isTablet,
-                    onBookTap: () => context.go('/doctors'),
+                    onBookTap: () => context.push('/book-appointment'),
                   ),
                   const SizedBox(height: 14),
                   _GlobalSearchBar(
@@ -149,17 +151,8 @@ class HomeScreen extends ConsumerWidget {
                     primaryColor: primaryColor,
                     borderColor: borderColor,
                     surfaceColor: surfaceColor,
-                    onBookVisit: () => context.go('/doctors'),
-                    onConsult: () {
-                      final joinable = upcomingAppointments
-                          .where((a) => a.canJoinConsultation)
-                          .toList();
-                      if (joinable.isNotEmpty) {
-                        context.push('/consultation/${joinable.first.id}');
-                      } else {
-                        context.go('/appointments');
-                      }
-                    },
+                    onBookVisit: () => context.push('/book-appointment'),
+                    onConsult: () => context.push('/video-consultation'),
                     onRecords: () => context.go('/records'),
                     onMeds: () => context.push('/medications'),
                   ),
@@ -338,9 +331,11 @@ class HomeScreen extends ConsumerWidget {
             borderColor: borderColor,
             surfaceColor: surfaceColor,
             subtleText: subtleText,
-            onBookVisit: () => context.go('/doctors'),
+            onBookVisit: () => context.push('/book-appointment'),
             onManage: () => context.go('/appointments'),
-            onJoinCall: (appt) => context.push('/consultation/${appt.id}'),
+            onJoinCall: (appt) => context.push(
+              '/video-consultation?view=setup&appointmentId=${appt.id}',
+            ),
           ),
           loading: () => _SkeletonBox(
             height: 132,
@@ -539,6 +534,7 @@ class HomeScreen extends ConsumerWidget {
 class _DashboardHeader extends StatelessWidget {
   const _DashboardHeader({
     required this.initials,
+    this.avatarUrl,
     required this.greeting,
     required this.fullName,
     required this.unreadCount,
@@ -552,6 +548,7 @@ class _DashboardHeader extends StatelessWidget {
   });
 
   final String initials;
+  final String? avatarUrl;
   final String greeting;
   final String fullName;
   final int unreadCount;
@@ -573,17 +570,17 @@ class _DashboardHeader extends StatelessWidget {
           key: const Key('homeProfileButton'),
           borderRadius: BorderRadius.circular(24),
           onTap: onProfileTap,
-          child: CircleAvatar(
+          child: PatientAvatar(
             radius: 21,
+            avatarUrl: avatarUrl,
+            fallbackInitials: initials,
             backgroundColor:
                 isDark ? const Color(0xFF0E3E3A) : AppColors.primaryContainer,
-            child: Text(
-              initials,
-              style: TextStyle(
-                color: primaryColor,
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
-              ),
+            foregroundColor: primaryColor,
+            initialsStyle: TextStyle(
+              color: primaryColor,
+              fontWeight: FontWeight.w700,
+              fontSize: 14,
             ),
           ),
         ),

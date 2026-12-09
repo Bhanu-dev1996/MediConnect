@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/storage/token_storage.dart';
 import 'package:mediconnect/data/mock/seed_data.dart';
@@ -298,6 +300,42 @@ class MockAuthRepository implements AuthRepository {
       gender: gender,
       isProfileCompleted: true,
     );
+    return _store.demoPatient;
+  }
+
+  @override
+  Future<Patient> uploadProfileAvatar({
+    required List<int> bytes,
+    required String filename,
+  }) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+    if (bytes.isEmpty) {
+      throw const AppException(
+        'Selected image file is empty.',
+        type: AppErrorType.validation,
+      );
+    }
+    if (bytes.length > 2 * 1024 * 1024) {
+      throw const AppException(
+        'Profile photo must be 2 MB or smaller.',
+        type: AppErrorType.validation,
+      );
+    }
+    final lower = filename.toLowerCase();
+    final mime = lower.endsWith('.png')
+        ? 'image/png'
+        : (lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+    final encoded = base64Encode(bytes);
+    _store.demoPatient = _store.demoPatient.copyWith(
+      avatarUrl: 'data:$mime;base64,$encoded',
+    );
+    return _store.demoPatient;
+  }
+
+  @override
+  Future<Patient> removeProfileAvatar() async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+    _store.demoPatient = _store.demoPatient.copyWith(clearAvatar: true);
     return _store.demoPatient;
   }
 

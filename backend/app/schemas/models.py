@@ -62,6 +62,8 @@ class CompleteProfileRequest(BaseModel):
     gender: str | None = Field(default=None, max_length=40)
     blood_group: str = Field(default="O+", max_length=16)
     allergies: list[str] = Field(default_factory=list)
+    avatar_url: str | None = Field(default=None, max_length=3_000_000)
+    remove_avatar: bool = False
 
 
 class FamilyMemberCreate(BaseModel):
@@ -318,3 +320,183 @@ class SearchResultsResponse(BaseModel):
     facilities: list[FacilityOut]
     articles: list[ArticleOut]
     counts: dict[str, int]
+
+
+# ---------------- Phase 3: Appointments, Meds, Records, Consultations, Care Hub ----------------
+
+VisitTypeLiteral = Literal["video", "in_person"]
+AppointmentStatusLiteral = Literal["confirmed", "in_progress", "completed", "cancelled"]
+DoseTimeSlotLiteral = Literal["morning", "afternoon", "evening", "bedtime"]
+RecordCategoryLiteral = Literal["lab_result", "visit_summary", "imaging", "vitals"]
+MessageSenderLiteral = Literal["patient", "doctor", "system"]
+PrescriptionStatusLiteral = Literal["active", "refill_requested", "completed", "expired"]
+PaymentMethodLiteral = Literal["card", "upi", "insurance"]
+PaymentStatusLiteral = Literal["paid", "pending", "refunded"]
+
+
+class AppointmentCreate(BaseModel):
+    doctor_id: str = Field(min_length=1, max_length=36)
+    scheduled_at: datetime
+    visit_type: VisitTypeLiteral = "video"
+    reason: str = Field(min_length=5, max_length=500)
+
+
+class AppointmentReschedule(BaseModel):
+    scheduled_at: datetime
+
+
+class AppointmentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    patient_id: str
+    doctor_id: str
+    doctor_name: str
+    doctor_specialty: str
+    scheduled_at: datetime
+    visit_type: str
+    status: str
+    reason: str
+    fee_amount: float
+
+
+class MedicationScheduleOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    patient_id: str
+    medication_name: str
+    dosage: str
+    time_slot: str
+    scheduled_time_label: str
+    reminder_enabled: bool
+    taken_today: bool
+
+
+class RecordFindingSchema(BaseModel):
+    label: str
+    value: str
+    unit: str | None = None
+    reference_range: str | None = None
+    is_abnormal: bool = False
+
+
+class MedicalRecordCreate(BaseModel):
+    title: str = Field(min_length=3, max_length=180)
+    category: RecordCategoryLiteral = "lab_result"
+    provider_name: str = Field(min_length=1, max_length=120)
+    facility_name: str = Field(default="Patient Uploaded", max_length=160)
+    recorded_date: datetime | None = None
+    summary: str = Field(min_length=5, max_length=2000)
+    findings: list[RecordFindingSchema] = Field(default_factory=list)
+    attachment_label: str | None = Field(default=None, max_length=200)
+
+
+class MedicalRecordUpdate(BaseModel):
+    title: str = Field(min_length=3, max_length=180)
+    category: RecordCategoryLiteral
+    provider_name: str = Field(min_length=1, max_length=120)
+    facility_name: str = Field(default="Patient Uploaded", max_length=160)
+    recorded_date: datetime
+    summary: str = Field(min_length=5, max_length=2000)
+    findings: list[RecordFindingSchema] | None = None
+    attachment_label: str | None = Field(default=None, max_length=200)
+
+
+class MedicalRecordOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    patient_id: str
+    title: str
+    category: str
+    provider_name: str
+    facility_name: str
+    recorded_date: datetime
+    summary: str
+    findings: list[RecordFindingSchema] = Field(default_factory=list)
+    attachment_label: str | None = None
+
+
+class ConsultationMessageCreate(BaseModel):
+    sender_name: str = Field(min_length=1, max_length=120)
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class ConsultationDoctorReplyCreate(BaseModel):
+    doctor_name: str = Field(min_length=1, max_length=120)
+    patient_message: str = Field(min_length=1, max_length=2000)
+
+
+class ConsultationMessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    appointment_id: str
+    sender: str
+    sender_name: str
+    content: str
+    sent_at: datetime
+
+
+class PrescriptionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    patient_id: str
+    doctor_name: str
+    medication_name: str
+    dosage: str
+    frequency: str
+    instructions: str
+    refills_remaining: int
+    status: str
+    issued_date: datetime
+    expiry_date: datetime
+
+
+class PaymentCheckoutCreate(BaseModel):
+    appointment_id: str = Field(min_length=1, max_length=36)
+    title: str = Field(min_length=1, max_length=180)
+    doctor_name: str = Field(min_length=1, max_length=120)
+    amount: float = Field(gt=0, le=10000)
+    method: PaymentMethodLiteral = "card"
+    method_detail: str | None = Field(default=None, max_length=120)
+
+
+class PaymentInvoiceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    patient_id: str
+    appointment_id: str
+    title: str
+    doctor_name: str
+    amount: float
+    method: str
+    status: str
+    issued_at: datetime
+    method_detail: str | None = None
+
+
+class FaqItemOut(BaseModel):
+    id: str
+    category: str
+    question: str
+    answer: str
+
+
+class SupportTicketCreate(BaseModel):
+    subject: str = Field(min_length=4, max_length=180)
+    category: str = Field(min_length=1, max_length=60)
+    message: str = Field(min_length=10, max_length=2000)
+
+
+class SupportTicketOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    subject: str
+    category: str
+    message: str
+    created_at: datetime

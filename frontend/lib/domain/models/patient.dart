@@ -24,6 +24,7 @@ class Patient {
     required this.bloodGroup,
     required this.allergies,
     this.gender,
+    this.avatarUrl,
     this.medicalHistory = const [],
     this.familyMembers = const [],
     this.isEmailVerified = true,
@@ -38,6 +39,7 @@ class Patient {
   final String bloodGroup;
   final List<String> allergies;
   final String? gender;
+  final String? avatarUrl;
   final List<String> medicalHistory;
   final List<FamilyMember> familyMembers;
   final bool isEmailVerified;
@@ -53,6 +55,8 @@ class Patient {
     String? bloodGroup,
     List<String>? allergies,
     String? gender,
+    String? avatarUrl,
+    bool clearAvatar = false,
     List<String>? medicalHistory,
     List<FamilyMember>? familyMembers,
     bool? isEmailVerified,
@@ -67,6 +71,7 @@ class Patient {
       bloodGroup: bloodGroup ?? this.bloodGroup,
       allergies: allergies ?? this.allergies,
       gender: gender ?? this.gender,
+      avatarUrl: clearAvatar ? null : (avatarUrl ?? this.avatarUrl),
       medicalHistory: medicalHistory ?? this.medicalHistory,
       familyMembers: familyMembers ?? this.familyMembers,
       isEmailVerified: isEmailVerified ?? this.isEmailVerified,

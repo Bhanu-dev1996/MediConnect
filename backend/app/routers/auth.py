@@ -1,8 +1,9 @@
+import base64
 from datetime import datetime, timedelta, timezone
 import secrets
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -522,11 +523,93 @@ async def complete_or_update_profile(
         current_user.gender = payload.gender
     current_user.blood_group = payload.blood_group
     current_user.allergies = payload.allergies
+    if payload.remove_avatar:
+        current_user.avatar_url = None
+    elif payload.avatar_url is not None:
+        cleaned_avatar = payload.avatar_url.strip()
+        if cleaned_avatar and not (
+            cleaned_avatar.startswith("https://")
+            or cleaned_avatar.startswith("http://")
+            or cleaned_avatar.startswith("data:image/")
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid avatar URL format.",
+            )
+        current_user.avatar_url = cleaned_avatar or None
     current_user.is_profile_completed = True
     await record_audit(
         db,
         user_id=current_user.id,
         action="profile.update",
+        resource_type="profile",
+        resource_id=current_user.id,
+    )
+    await db.commit()
+    await db.refresh(current_user)
+    return await _build_profile_out(db, current_user)
+
+
+MAX_AVATAR_BYTES = 2 * 1024 * 1024
+
+
+def _detect_image_mime(raw: bytes) -> str | None:
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+@router.post("/profile/avatar", response_model=PatientProfileOut)
+async def upload_profile_avatar(
+    file: UploadFile = File(...),
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PatientProfileOut:
+    raw = await file.read(MAX_AVATAR_BYTES + 1)
+    if not raw:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded image file is empty.",
+        )
+    if len(raw) > MAX_AVATAR_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Profile photo must be 2 MB or smaller.",
+        )
+    mime = _detect_image_mime(raw)
+    if mime is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported image format. Please upload a JPEG, PNG, or WebP photo.",
+        )
+    encoded = base64.b64encode(raw).decode("ascii")
+    current_user.avatar_url = f"data:{mime};base64,{encoded}"
+    await record_audit(
+        db,
+        user_id=current_user.id,
+        action="profile.avatar.upload",
+        resource_type="profile",
+        resource_id=current_user.id,
+    )
+    await db.commit()
+    await db.refresh(current_user)
+    return await _build_profile_out(db, current_user)
+
+
+@router.delete("/profile/avatar", response_model=PatientProfileOut)
+async def remove_profile_avatar(
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PatientProfileOut:
+    current_user.avatar_url = None
+    await record_audit(
+        db,
+        user_id=current_user.id,
+        action="profile.avatar.remove",
         resource_type="profile",
         resource_id=current_user.id,
     )

@@ -263,8 +263,9 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
                     final appt = filtered[index];
                     return _AppointmentCard(
                       appointment: appt,
-                      onJoinCall: () =>
-                          context.push('/consultation/${appt.id}'),
+                      onJoinCall: () => context.push(
+                        '/video-consultation?view=setup&appointmentId=${appt.id}',
+                      ),
                       onShowQr: () => _showCheckInQrSheet(appt),
                       onReschedule: () => _showRescheduleSheet(appt),
                       onCancel: () => _confirmCancel(appt),

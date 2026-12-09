@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
-import 'package:mediconnect/features/appointments/controllers/appointments_controller.dart';
 import 'package:mediconnect/features/home/controllers/home_dashboard_providers.dart';
 
 class QuickActionItem {
@@ -180,17 +179,11 @@ class QuickActionsScreen extends ConsumerWidget {
     final router = GoRouter.maybeOf(context);
     switch (item.id) {
       case 'book_appointment':
+        router?.push('/book-appointment');
       case 'find_doctors':
         router?.go('/doctors');
       case 'video_consultation':
-        final upcoming = (ref.read(appointmentsControllerProvider).value ?? [])
-            .where((a) => a.isUpcoming && a.canJoinConsultation)
-            .toList();
-        if (upcoming.isNotEmpty) {
-          router?.push('/consultation/${upcoming.first.id}');
-        } else {
-          router?.go('/appointments');
-        }
+        router?.push('/video-consultation');
       case 'medical_records':
         router?.go('/records');
       case 'medications':

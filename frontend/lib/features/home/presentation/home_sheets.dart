@@ -7,7 +7,6 @@ import 'package:mediconnect/core/utils/date_formatters.dart';
 import 'package:mediconnect/domain/models/facility.dart';
 import 'package:mediconnect/domain/models/health_article.dart';
 import 'package:mediconnect/domain/models/health_reading.dart';
-import 'package:mediconnect/features/appointments/controllers/appointments_controller.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/doctors/controllers/doctor_discovery_controller.dart';
 import 'package:mediconnect/features/home/controllers/home_dashboard_providers.dart';
@@ -257,23 +256,9 @@ class _GlobalSearchSheetState extends ConsumerState<_GlobalSearchSheet> {
 }
 
 Future<void> showQuickActionsSheet(BuildContext context, WidgetRef ref) {
-  final upcoming = (ref.read(appointmentsControllerProvider).value ?? [])
-      .where((a) => a.isUpcoming && a.canJoinConsultation)
-      .toList();
-
   final items = [
-    ('Book Visit', LucideIcons.calendarPlus, () => context.go('/doctors')),
-    (
-      'Consult',
-      LucideIcons.video,
-      () {
-        if (upcoming.isNotEmpty) {
-          context.push('/consultation/${upcoming.first.id}');
-        } else {
-          context.go('/appointments');
-        }
-      },
-    ),
+    ('Book Visit', LucideIcons.calendarPlus, () => context.push('/book-appointment')),
+    ('Consult', LucideIcons.video, () => context.push('/video-consultation')),
     ('Find Doctors', LucideIcons.stethoscope, () => context.go('/doctors')),
     ('Records', LucideIcons.fileText, () => context.go('/records')),
     ('Medications', LucideIcons.pill, () => context.push('/medications')),
