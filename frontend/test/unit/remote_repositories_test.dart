@@ -115,6 +115,13 @@ void main() {
         expect(options.data['recovery_token'], 'code-1234');
         return {'message': 'Password updated successfully.'};
       }
+      if (options.path == '/auth/verification-status') {
+        return {...patientPayload, 'is_email_verified': true};
+      }
+      if (options.path == '/auth/verify-email') {
+        expect(options.data['otp_code'], '482913');
+        return {...patientPayload, 'is_email_verified': true};
+      }
       if (options.path == '/auth/logout') {
         return null;
       }
@@ -134,6 +141,14 @@ void main() {
       recoveryToken: 'code-1234',
     );
     expect(await repo.hasValidRecoverySession(), isFalse);
+
+    final checkedLink = await repo.checkEmailVerification(email: 'alex@healora.app');
+    expect(checkedLink?.isEmailVerified, isTrue);
+    final checkedOtp = await repo.verifyEmail(
+      email: 'alex@healora.app',
+      otpCode: '482913',
+    );
+    expect(checkedOtp.isEmailVerified, isTrue);
 
     final signedIn =
         await repo.signIn(email: 'alex@healora.app', password: 'Password123!');

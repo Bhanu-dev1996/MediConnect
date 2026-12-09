@@ -174,6 +174,28 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<Patient?> checkEmailVerification({
+    required String email,
+    String? otpCode,
+  }) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+    if (otpCode != null &&
+        otpCode.trim().isNotEmpty &&
+        otpCode.trim() != demoOtpCode) {
+      throw const AppException(
+        'Invalid verification code. Use 123456 in demo mode.',
+        type: AppErrorType.validation,
+      );
+    }
+    final targetEmail = email.trim().isNotEmpty
+        ? email.trim()
+        : _store.demoPatient.email;
+    return (_pendingRegistration ??
+            _store.demoPatient.copyWith(email: targetEmail))
+        .copyWith(isEmailVerified: true);
+  }
+
+  @override
   Future<Patient> verifyEmail({
     required String email,
     String? otpCode,

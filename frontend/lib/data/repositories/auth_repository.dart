@@ -26,6 +26,10 @@ abstract class AuthRepository {
   });
 
   Future<void> resendVerificationEmail(String email);
+  Future<Patient?> checkEmailVerification({
+    required String email,
+    String? otpCode,
+  });
   Future<Patient> verifyEmail({
     required String email,
     String? otpCode,

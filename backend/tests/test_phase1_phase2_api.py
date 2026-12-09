@@ -8,7 +8,13 @@ from app.main import create_app
 
 
 @pytest.fixture()
-def client(tmp_path: Path):
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from app.core import email_service
+    from app.routers import auth as auth_router
+
+    # Keep unit tests hermetic regardless of real SMTP/Brevo keys in backend/.env.
+    monkeypatch.setattr(email_service, "is_email_configured", lambda _=None: False)
+    monkeypatch.setattr(auth_router, "is_email_configured", lambda: False)
     db_file = tmp_path / "test_healora.db"
     reset_engine(f"sqlite+aiosqlite:///{db_file.as_posix()}")
     app = create_app()
@@ -294,8 +300,14 @@ def test_forgot_password_sends_reset_link_and_resets_password(
     captured: dict[str, str] = {}
 
     async def fake_send_reset_email(
-        *, to_email: str, reset_link: str, recovery_code: str, app_link: str
+        *,
+        to_email: str,
+        reset_link: str,
+        recovery_code: str,
+        app_link: str,
+        full_name: str = "",
     ) -> bool:
+        _ = full_name
         captured["to_email"] = to_email
         captured["reset_link"] = reset_link
         captured["recovery_code"] = recovery_code
@@ -350,3 +362,142 @@ def test_forgot_password_sends_reset_link_and_resets_password(
         json={"email": email, "password": "NewPassword2!", "remember_me": True},
     )
     assert login_res.status_code == 200
+
+
+def test_email_verification_sends_email_and_verifies_via_link_or_otp(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.routers import auth as auth_router
+
+    captured: dict[str, str] = {}
+
+    async def fake_send_verify(
+        *, to_email: str, full_name: str, verify_link: str, otp_code: str, app_link: str
+    ) -> bool:
+        captured["to_email"] = to_email
+        captured["verify_link"] = verify_link
+        captured["otp_code"] = otp_code
+        captured["app_link"] = app_link
+        return True
+
+    monkeypatch.setattr(auth_router, "send_verification_email", fake_send_verify)
+    monkeypatch.setattr(auth_router, "is_email_configured", lambda: True)
+
+    email = "verify.me@healora.demo"
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Verify User",
+            "email": email,
+            "password": "StrongPass1!",
+            "phone": "+1 512 555 0105",
+        },
+    )
+    assert reg.status_code == 201
+    token = reg.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    assert reg.json()["demo_otp"] is None
+    assert captured["to_email"] == email
+    assert len(captured["otp_code"]) == 6
+    assert "/verify-email?" in captured["verify_link"]
+
+    status_before = client.get("/api/v1/auth/verification-status", headers=headers)
+    assert status_before.status_code == 200
+    assert status_before.json()["is_email_verified"] is False
+
+    bad_otp = client.post(
+        "/api/v1/auth/verify-email",
+        json={"email": email, "otp_code": "000000"},
+    )
+    assert bad_otp.status_code == 400
+
+    # Simulate tapping the verification link in inbox
+    page = client.get(f"/verify-email?email={email}&code={captured['otp_code']}")
+    assert page.status_code == 200
+    assert "Email verified!" in page.text
+
+    status_after = client.get("/api/v1/auth/verification-status", headers=headers)
+    assert status_after.status_code == 200
+    assert status_after.json()["is_email_verified"] is True
+
+
+def test_all_email_templates_render_with_healora_branding():
+    from app.core.email_templates import (
+        render_appointment_confirmation_email,
+        render_appointment_reminder_email,
+        render_password_changed_email,
+        render_password_reset_email,
+        render_verification_email,
+        render_welcome_email,
+    )
+
+    v_subj, v_txt, v_html = render_verification_email(
+        to_email="patient@healora.demo",
+        full_name="Maya Chen",
+        verify_link="https://mediconnect-e922.onrender.com/verify-email?email=patient%40healora.demo&code=482916",
+        app_link="healora://verify-email?email=patient%40healora.demo&code=482916",
+        otp_code="482916",
+    )
+    assert "Verify" in v_subj
+    assert "482 916" in v_txt
+    assert "ACCOUNT SECURITY" in v_html
+    assert "Verify Email Address" in v_html
+    assert "482 916" in v_html
+
+    r_subj, r_txt, r_html = render_password_reset_email(
+        to_email="patient@healora.demo",
+        reset_link="https://mediconnect-e922.onrender.com/reset-password?email=patient%40healora.demo&token=abc",
+        app_link="healora://reset-password?email=patient%40healora.demo&token=abc",
+        full_name="Maya Chen",
+    )
+    assert "Reset" in r_subj
+    assert "30 minutes" in r_txt
+    assert "PASSWORD RECOVERY" in r_html
+    assert "Create New Password" in r_html
+
+    w_subj, _, w_html = render_welcome_email(
+        to_email="patient@healora.demo",
+        full_name="Alex Morgan",
+    )
+    assert "Welcome" in w_subj
+    assert "Welcome to calmer care, Alex." in w_html
+    assert "THREE WAYS TO GET STARTED" in w_html
+    assert "Open Healora Dashboard" in w_html
+
+    ac_subj, _, ac_html = render_appointment_confirmation_email(
+        to_email="patient@healora.demo",
+        full_name="Alex Morgan",
+        doctor_name="Dr. Priya Sharma, MD",
+        doctor_subtitle="Senior Interventional Cardiologist · Healora Care Centre",
+        specialty_label="CARDIOLOGY CONSULTATION",
+        appointment_date="Thu, Dec 12, 2026",
+        appointment_time="10:30 AM (30 mins)",
+        visit_type="In-Clinic Visit",
+        booking_id="HLR-DEMO-4092",
+    )
+    assert "confirmed" in ac_subj
+    assert "CONFIRMED" in ac_html
+    assert "Your appointment is confirmed" in ac_html
+    assert "HLR-DEMO-4092" in ac_html
+
+    ar_subj, _, ar_html = render_appointment_reminder_email(
+        to_email="patient@healora.demo",
+        full_name="Alex Morgan",
+        doctor_name="Dr. Priya Sharma, MD",
+        clinic_name="Healora Care Centre",
+        appointment_time="10:30 AM",
+    )
+    assert "10:30 AM" in ar_subj
+    assert "24H REMINDER" in ar_html
+    assert "QUICK PRE-VISIT CHECKLIST" in ar_html
+
+    c_subj, _, c_html = render_password_changed_email(
+        to_email="patient@healora.demo",
+        full_name="Alex Morgan",
+        changed_at="Dec 9, 2026 · 01:44 PM IST",
+        device_info="Healora Mobile App (Android)",
+    )
+    assert "changed" in c_subj
+    assert "SECURITY ALERT" in c_html
+    assert "Your password was changed" in c_html
+    assert "Review Account Security" in c_html

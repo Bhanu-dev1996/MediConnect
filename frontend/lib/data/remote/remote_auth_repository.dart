@@ -238,24 +238,67 @@ class RemoteAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<Patient?> checkEmailVerification({
+    required String email,
+    String? otpCode,
+  }) async {
+    try {
+      final trimmedOtp = otpCode?.trim() ?? '';
+      if (trimmedOtp.isNotEmpty) {
+        final response = await _client.dio.post<Map<String, dynamic>>(
+          '/auth/verify-email',
+          data: {
+            'email': email.trim(),
+            'otp_code': trimmedOtp,
+          },
+        );
+        final patient = patientFromJson(response.data!);
+        return patient.isEmailVerified ? patient : null;
+      }
+
+      final response = await _client.dio.get<Map<String, dynamic>>(
+        '/auth/verification-status',
+      );
+      final patient = patientFromJson(response.data!);
+      return patient.isEmailVerified ? patient : null;
+    } on DioException catch (e) {
+      throw ApiClient.mapDioError(e);
+    }
+  }
+
+  @override
   Future<Patient> verifyEmail({
     required String email,
     String? otpCode,
   }) async {
     try {
-      final code =
-          (otpCode != null && otpCode.trim().isNotEmpty) ? otpCode.trim() : '123456';
-      final response = await _client.dio.post<Map<String, dynamic>>(
-        '/auth/verify-email',
-        data: {
-          'email': email.trim(),
-          'otp_code': code,
-        },
-      );
+      final trimmedOtp = otpCode?.trim() ?? '';
+      final Patient patient;
+      if (trimmedOtp.isNotEmpty) {
+        final response = await _client.dio.post<Map<String, dynamic>>(
+          '/auth/verify-email',
+          data: {
+            'email': email.trim(),
+            'otp_code': trimmedOtp,
+          },
+        );
+        patient = patientFromJson(response.data!);
+      } else {
+        final response = await _client.dio.get<Map<String, dynamic>>(
+          '/auth/verification-status',
+        );
+        patient = patientFromJson(response.data!);
+        if (!patient.isEmailVerified) {
+          throw const AppException(
+            'Your email is not verified yet. Open the link in your inbox or enter the 6-digit code.',
+            type: AppErrorType.validation,
+          );
+        }
+      }
       final prefs = await _prefs();
       await prefs.setBool(_rememberKey, true);
       await prefs.setBool(_onboardingKey, true);
-      return patientFromJson(response.data!);
+      return patient;
     } on DioException catch (e) {
       throw ApiClient.mapDioError(e);
     }
