@@ -7,16 +7,6 @@ import 'package:mediconnect/core/utils/date_formatters.dart';
 import 'package:mediconnect/core/widgets/healora_logo.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 
-class _CountryCodeOption {
-  const _CountryCodeOption({
-    required this.country,
-    required this.dialCode,
-  });
-
-  final String country;
-  final String dialCode;
-}
-
 class CompleteProfileScreen extends ConsumerStatefulWidget {
   const CompleteProfileScreen({super.key});
 
@@ -34,7 +24,7 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
   DateTime? _dateOfBirth;
   String _gender = 'Prefer not to say';
   String _bloodGroup = 'O+';
-  String _dialCode = '+1';
+  static const String _indiaDialCode = '+91';
   bool _hasDemoPhoto = false;
   bool _isSubmitting = false;
 
@@ -56,23 +46,22 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
     'AB-',
   ];
 
-  static const _countryCodes = [
-    _CountryCodeOption(country: 'United States', dialCode: '+1'),
-    _CountryCodeOption(country: 'United Kingdom', dialCode: '+44'),
-    _CountryCodeOption(country: 'Canada', dialCode: '+1'),
-    _CountryCodeOption(country: 'India', dialCode: '+91'),
-    _CountryCodeOption(country: 'Australia', dialCode: '+61'),
-  ];
-
   @override
   void initState() {
     super.initState();
     final patient = ref.read(authControllerProvider).value;
     if (patient != null) {
       _nameController.text = patient.fullName;
-      _phoneController.text = patient.phone;
-      _bloodGroup = patient.bloodGroup.isEmpty ? 'O+' : patient.bloodGroup;
-      _gender = patient.gender ?? 'Prefer not to say';
+      final existingPhone = patient.phone.trim();
+      _phoneController.text = existingPhone.startsWith(_indiaDialCode)
+          ? existingPhone.substring(_indiaDialCode.length).trim()
+          : existingPhone;
+      _bloodGroup = _bloodGroups.contains(patient.bloodGroup)
+          ? patient.bloodGroup
+          : 'O+';
+      _gender = _genderOptions.contains(patient.gender)
+          ? patient.gender!
+          : 'Prefer not to say';
       _dateOfBirth = patient.dateOfBirth;
     }
   }
@@ -187,105 +176,6 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
     }
   }
 
-  Future<void> _openBloodGroupSheet() async {
-    final chosen = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetCtx) {
-        final isDark = Theme.of(sheetCtx).brightness == Brightness.dark;
-        final primaryColor = Theme.of(sheetCtx).colorScheme.primary;
-        final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Select blood group',
-                  style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    for (final bg in _bloodGroups)
-                      ChoiceChip(
-                        label: Text(bg),
-                        selected: _bloodGroup == bg,
-                        side: BorderSide(
-                          color: _bloodGroup == bg ? primaryColor : borderColor,
-                        ),
-                        onSelected: (_) => Navigator.of(sheetCtx).pop(bg),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    if (chosen != null && mounted) {
-      setState(() => _bloodGroup = chosen);
-    }
-  }
-
-  Future<void> _openCountryCodeSheet() async {
-    final chosen = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetCtx) {
-        final primaryColor = Theme.of(sheetCtx).colorScheme.primary;
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Select country code',
-                  style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
-                const SizedBox(height: 8),
-                for (final item in _countryCodes)
-                  ListTile(
-                    title: Text(item.country),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          item.dialCode,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        if (_dialCode == item.dialCode) ...[
-                          const SizedBox(width: 8),
-                          Icon(Icons.check_rounded, color: primaryColor),
-                        ],
-                      ],
-                    ),
-                    onTap: () => Navigator.of(sheetCtx).pop(item.dialCode),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    if (chosen != null && mounted) {
-      setState(() => _dialCode = chosen);
-    }
-  }
-
   Future<void> _save({bool skip = false}) async {
     if (!skip && !(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _isSubmitting = true);
@@ -296,7 +186,7 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
       final rawPhone = _phoneController.text.trim();
       final fullPhone = rawPhone.isEmpty
           ? ''
-          : (rawPhone.startsWith('+') ? rawPhone : '$_dialCode $rawPhone');
+          : (rawPhone.startsWith('+') ? rawPhone : '$_indiaDialCode $rawPhone');
       final allergies = _allergiesController.text
           .split(',')
           .map((e) => e.trim())
@@ -554,35 +444,30 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        InkWell(
-                          key: const Key('completeProfileCountryCodeButton'),
-                          onTap: _openCountryCodeSheet,
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            height: 56,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
-                              color: surfaceColor,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: borderColor),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _dialCode,
-                                  style: textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                        Container(
+                          key: const Key('completeProfileCountryCodeBadge'),
+                          height: 56,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: BoxDecoration(
+                            color: surfaceColor,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: borderColor),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                '🇮🇳',
+                                style: TextStyle(fontSize: 16),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                _indiaDialCode,
+                                style: textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
                                 ),
-                                const SizedBox(width: 2),
-                                Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  size: 18,
-                                  color: subtleText,
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -593,7 +478,7 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                             keyboardType: TextInputType.phone,
                             decoration: const InputDecoration(
                               labelText: 'Phone number (optional)',
-                              hintText: '512 555 0100',
+                              hintText: '98765 43210',
                               prefixIcon: Icon(LucideIcons.phone, size: 18),
                             ),
                             validator: (v) {
@@ -608,18 +493,27 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    InkWell(
+                    DropdownButtonFormField<String>(
                       key: const Key('completeProfileBloodGroupField'),
-                      onTap: _openBloodGroupSheet,
-                      borderRadius: BorderRadius.circular(12),
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'Blood group (optional)',
-                          prefixIcon: Icon(Icons.bloodtype_outlined, size: 19),
-                          suffixIcon: Icon(Icons.keyboard_arrow_down_rounded),
-                        ),
-                        child: Text(_bloodGroup),
+                      initialValue: _bloodGroup,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Blood group (optional)',
+                        prefixIcon: Icon(Icons.bloodtype_outlined, size: 19),
                       ),
+                      items: _bloodGroups
+                          .map(
+                            (bg) => DropdownMenuItem<String>(
+                              value: bg,
+                              child: Text(bg),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setState(() => _bloodGroup = value);
+                        }
+                      },
                     ),
                     const SizedBox(height: 12),
                     TextFormField(

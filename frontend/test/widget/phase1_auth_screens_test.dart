@@ -302,6 +302,11 @@ void main() {
     expect(find.byType(Stepper), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byKey(const Key('completeProfileSkipTopButton')), findsOneWidget);
+    expect(find.byKey(const Key('completeProfileCountryCodeBadge')), findsOneWidget);
+    expect(find.text('+91'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('completeProfileCountryCodeBadge')));
+    await tester.pumpAndSettle();
+    expect(find.text('Select country code'), findsNothing);
 
     await tester.tap(find.byKey(const Key('completeProfileGenderField')));
     await tester.pumpAndSettle();
@@ -317,8 +322,8 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('completeProfileBloodGroupField')));
     await tester.pumpAndSettle();
-    expect(find.text('Select blood group'), findsOneWidget);
-    await tester.tap(find.text('AB+'));
+    expect(find.text('Select blood group'), findsNothing);
+    await tester.tap(find.text('AB+').last);
     await tester.pumpAndSettle();
     expect(find.text('AB+'), findsOneWidget);
   });
