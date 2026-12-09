@@ -434,6 +434,7 @@ def test_all_email_templates_render_with_healora_branding():
         full_name="Maya Chen",
         verify_link="https://mediconnect-e922.onrender.com/verify-email?email=patient%40healora.demo&code=482916",
         app_link="healora://verify-email?email=patient%40healora.demo&code=482916",
+        # pyrefly: ignore[unexpected-keyword]
         otp_code="482916",
     )
     assert "Verify" in v_subj
@@ -446,6 +447,7 @@ def test_all_email_templates_render_with_healora_branding():
         to_email="patient@healora.demo",
         reset_link="https://mediconnect-e922.onrender.com/reset-password?email=patient%40healora.demo&token=abc",
         app_link="healora://reset-password?email=patient%40healora.demo&token=abc",
+        # pyrefly: ignore[unexpected-keyword]
         full_name="Maya Chen",
     )
     assert "Reset" in r_subj
@@ -492,10 +494,212 @@ def test_all_email_templates_render_with_healora_branding():
     c_subj, _, c_html = render_password_changed_email(
         to_email="patient@healora.demo",
         full_name="Alex Morgan",
+        # pyrefly: ignore[unexpected-keyword]
         changed_at="Dec 9, 2026 · 01:44 PM IST",
+        # pyrefly: ignore[unexpected-keyword]
         device_info="Healora Mobile App (Android)",
     )
     assert "changed" in c_subj
     assert "SECURITY ALERT" in c_html
     assert "Your password was changed" in c_html
     assert "Review Account Security" in c_html
+
+
+def test_phase3_appointments_records_consultations_payments_and_support(
+    client: TestClient,
+):
+    headers = _register_and_auth_headers(client, "phase3.user@healora.demo")
+
+    # Book an appointment
+    book = client.post(
+        "/api/v1/appointments",
+        headers=headers,
+        json={
+            "doctor_id": "doc-001",
+            "scheduled_at": "2026-12-15T10:30:00Z",
+            "visit_type": "video",
+            "reason": "Annual preventive heart checkup",
+        },
+    )
+    assert book.status_code == 201
+    appt = book.json()
+    appt_id = appt["id"]
+    assert appt["doctor_name"] == "Dr. Elena Vance"
+    assert appt["status"] == "confirmed"
+
+    # Dashboard reflects booked upcoming appointment
+    dash = client.get("/api/v1/dashboard", headers=headers)
+    assert dash.status_code == 200
+    assert dash.json()["upcoming_appointment"]["id"] == appt_id
+
+    # Reschedule & cancel
+    resched = client.patch(
+        f"/api/v1/appointments/{appt_id}/reschedule",
+        headers=headers,
+        json={"scheduled_at": "2026-12-16T11:00:00Z"},
+    )
+    assert resched.status_code == 200
+    assert "2026-12-16" in resched.json()["scheduled_at"]
+
+    # Simulated payment checkout & invoice listing
+    checkout = client.post(
+        "/api/v1/payments/checkout",
+        headers=headers,
+        json={
+            "appointment_id": appt_id,
+            "title": "Cardiology (Video Consultation)",
+            "doctor_name": "Dr. Elena Vance",
+            "amount": 120.0,
+            "method": "card",
+            "method_detail": "Demo Card •••• 4242",
+        },
+    )
+    assert checkout.status_code == 201
+    invoices = client.get("/api/v1/payments/invoices", headers=headers)
+    assert invoices.status_code == 200
+    assert len(invoices.json()) == 1
+
+    # Consultation messages & simulated doctor reply
+    msgs = client.get(f"/api/v1/consultations/{appt_id}/messages", headers=headers)
+    assert msgs.status_code == 200
+    assert len(msgs.json()) == 1
+
+    sent = client.post(
+        f"/api/v1/consultations/{appt_id}/messages",
+        headers=headers,
+        json={"sender_name": "Phase3 User", "content": "Hello doctor!"},
+    )
+    assert sent.status_code == 201
+    reply = client.post(
+        f"/api/v1/consultations/{appt_id}/doctor-reply",
+        headers=headers,
+        json={"doctor_name": "Dr. Elena Vance", "patient_message": "Hello doctor!"},
+    )
+    assert reply.status_code == 201
+    assert reply.json()["sender"] == "doctor"
+
+    cancel = client.post(f"/api/v1/appointments/{appt_id}/cancel", headers=headers)
+    assert cancel.status_code == 200
+    assert cancel.json()["status"] == "cancelled"
+
+    # Medical Records CRUD
+    rec_create = client.post(
+        "/api/v1/records",
+        headers=headers,
+        json={
+            "title": "Lipid Panel",
+            "category": "lab_result",
+            "provider_name": "Dr. Elena Vance",
+            "facility_name": "Healora Lab",
+            "summary": "Total cholesterol normal at 182 mg/dL.",
+            "attachment_label": "lipid_demo.pdf",
+        },
+    )
+    assert rec_create.status_code == 201
+    rec_id = rec_create.json()["id"]
+
+    rec_update = client.put(
+        f"/api/v1/records/{rec_id}",
+        headers=headers,
+        json={
+            "title": "Updated Lipid Panel",
+            "category": "lab_result",
+            "provider_name": "Dr. Elena Vance",
+            "facility_name": "Healora Lab",
+            "recorded_date": "2026-12-09T10:00:00Z",
+            "summary": "Updated summary after clinician review.",
+        },
+    )
+    assert rec_update.status_code == 200
+    assert rec_update.json()["title"] == "Updated Lipid Panel"
+
+    rec_del = client.delete(f"/api/v1/records/{rec_id}", headers=headers)
+    assert rec_del.status_code == 204
+
+    # Support FAQs & ticket
+    faqs = client.get("/api/v1/support/faqs")
+    assert faqs.status_code == 200
+    assert len(faqs.json()) >= 3
+    ticket = client.post(
+        "/api/v1/support/tickets",
+        headers=headers,
+        json={
+            "subject": "Question on video call",
+            "category": "Technical",
+            "message": "Checking how to test my microphone before joining.",
+        },
+    )
+    assert ticket.status_code == 201
+
+    # Demo user has seeded medications & prescriptions
+    demo_login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "alex.morgan@mediconnect.demo",
+            "password": "DemoPass123!",
+            "remember_me": True,
+        },
+    )
+    assert demo_login.status_code == 200
+    demo_headers = {"Authorization": f"Bearer {demo_login.json()['access_token']}"}
+    meds = client.get("/api/v1/medications", headers=demo_headers)
+    assert meds.status_code == 200
+    assert len(meds.json()) >= 2
+    toggled = client.post(
+        f"/api/v1/medications/{meds.json()[0]['id']}/toggle-taken",
+        headers=demo_headers,
+    )
+    assert toggled.status_code == 200
+
+    rx_list = client.get("/api/v1/prescriptions", headers=demo_headers)
+    assert rx_list.status_code == 200
+    assert len(rx_list.json()) >= 1
+    refill = client.post(
+        f"/api/v1/prescriptions/{rx_list.json()[0]['id']}/refill",
+        headers=demo_headers,
+    )
+    assert refill.status_code == 200
+    assert refill.json()["status"] == "refill_requested"
+
+
+def test_profile_avatar_upload_and_remove(client: TestClient):
+    headers = _register_and_auth_headers(client, "avatar.user@healora.demo")
+
+    # Reject invalid image payload
+    bad_res = client.post(
+        "/api/v1/profile/avatar",
+        headers=headers,
+        files={"file": ("not_an_image.txt", b"hello world", "text/plain")},
+    )
+    assert bad_res.status_code == 400
+
+    # Upload valid minimal PNG bytes
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4"
+    upload_res = client.post(
+        "/api/v1/profile/avatar",
+        headers=headers,
+        files={"file": ("avatar.png", png_bytes, "image/png")},
+    )
+    assert upload_res.status_code == 200, upload_res.text
+    uploaded_avatar = upload_res.json()["avatar_url"]
+    assert uploaded_avatar is not None
+    assert uploaded_avatar.startswith("data:image/png;base64,")
+
+    # Persists after completing profile without re-sending avatar_url
+    complete_res = client.post(
+        "/api/v1/profile/complete",
+        headers=headers,
+        json={
+            "full_name": "Avatar User",
+            "phone": "+91 9876543210",
+            "blood_group": "O+",
+            "allergies": [],
+        },
+    )
+    assert complete_res.status_code == 200
+    assert complete_res.json()["avatar_url"] == uploaded_avatar
+
+    # Remove uploaded avatar
+    del_res = client.delete("/api/v1/profile/avatar", headers=headers)
+    assert del_res.status_code == 200
+    assert del_res.json()["avatar_url"] is None

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mediconnect/domain/models/appointment.dart';
 import 'package:mediconnect/features/appointments/presentation/appointments_screen.dart';
 import 'package:mediconnect/features/appointments/presentation/book_appointment_screen.dart';
 import 'package:mediconnect/features/articles/presentation/article_detail_screen.dart';
@@ -16,6 +17,8 @@ import 'package:mediconnect/features/auth/presentation/sign_in_screen.dart';
 import 'package:mediconnect/features/auth/presentation/verify_email_screen.dart';
 import 'package:mediconnect/features/auth/presentation/welcome_screen.dart';
 import 'package:mediconnect/features/consultation/presentation/consultation_screen.dart';
+import 'package:mediconnect/features/consultation/presentation/video_consultation_flow_screen.dart';
+import 'package:mediconnect/features/doctors/presentation/doctor_availability_and_saved_screens.dart';
 import 'package:mediconnect/features/doctors/presentation/doctor_detail_screen.dart';
 import 'package:mediconnect/features/doctors/presentation/doctor_discovery_screen.dart';
 import 'package:mediconnect/features/facilities/presentation/facilities_screen.dart';
@@ -31,6 +34,7 @@ import 'package:mediconnect/features/prescriptions/presentation/prescriptions_sc
 import 'package:mediconnect/features/profile/presentation/profile_screen.dart';
 import 'package:mediconnect/features/quick_actions/presentation/quick_actions_screen.dart';
 import 'package:mediconnect/features/records/presentation/record_detail_screen.dart';
+import 'package:mediconnect/features/records/presentation/record_upload_and_viewer_screens.dart';
 import 'package:mediconnect/features/records/presentation/records_screen.dart';
 import 'package:mediconnect/features/search/presentation/global_search_screen.dart';
 import 'package:mediconnect/features/search/presentation/search_results_screen.dart';
@@ -193,6 +197,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 builder: (context, state) => const DoctorDiscoveryScreen(),
                 routes: [
                   GoRoute(
+                    path: 'saved',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const SavedDoctorsScreen(),
+                  ),
+                  GoRoute(
                     path: ':id',
                     parentNavigatorKey: _rootNavigatorKey,
                     builder: (context, state) => DoctorDetailScreen(
@@ -200,10 +209,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     ),
                     routes: [
                       GoRoute(
+                        path: 'availability',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) => DoctorAvailabilityScreen(
+                          doctorId: state.pathParameters['id']!,
+                        ),
+                      ),
+                      GoRoute(
                         path: 'book',
                         parentNavigatorKey: _rootNavigatorKey,
                         builder: (context, state) => BookAppointmentScreen(
                           doctorId: state.pathParameters['id']!,
+                          initialVisitType:
+                              state.uri.queryParameters['visitType'] == 'video'
+                                  ? VisitType.video
+                                  : null,
                         ),
                       ),
                     ],
@@ -227,11 +247,32 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 builder: (context, state) => const RecordsScreen(),
                 routes: [
                   GoRoute(
+                    path: 'upload',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const UploadRecordScreen(),
+                  ),
+                  GoRoute(
                     path: ':id',
                     parentNavigatorKey: _rootNavigatorKey,
                     builder: (context, state) => RecordDetailScreen(
                       recordId: state.pathParameters['id']!,
                     ),
+                    routes: [
+                      GoRoute(
+                        path: 'viewer',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) => RecordDocumentViewerScreen(
+                          recordId: state.pathParameters['id']!,
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'edit',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) => EditRecordScreen(
+                          recordId: state.pathParameters['id']!,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -250,6 +291,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/bookings',
         redirect: (_, _) => '/appointments',
+      ),
+      GoRoute(
+        path: '/book-appointment',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => BookAppointmentScreen(
+          doctorId: state.uri.queryParameters['doctorId'],
+        ),
       ),
       GoRoute(
         path: '/search',
@@ -333,6 +381,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/support',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const SupportScreen(),
+      ),
+      GoRoute(
+        path: '/video-consultation',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) {
+          final viewParam = state.uri.queryParameters['view'];
+          final initialView = switch (viewParam) {
+            'setup' => VideoConsultView.setup,
+            'history' => VideoConsultView.history,
+            'onlineDoctors' => VideoConsultView.onlineDoctors,
+            _ => VideoConsultView.hub,
+          };
+          return VideoConsultationFlowScreen(
+            initialView: initialView,
+            initialAppointmentId: state.uri.queryParameters['appointmentId'],
+          );
+        },
       ),
       GoRoute(
         path: '/consultation/:appointmentId',

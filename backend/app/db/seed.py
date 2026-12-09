@@ -5,8 +5,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_password
 from app.db.models import (
+    AppointmentRecord,
     ArticleCategoryRecord,
     ArticleRecord,
+    ConsultationMessageRecord,
     DoctorRecord,
     DoctorSpecialty,
     FacilityDoctor,
@@ -14,7 +16,11 @@ from app.db.models import (
     FacilitySpecialty,
     FamilyMemberRecord,
     HealthReadingRecord,
+    MedicalRecordEntry,
+    MedicationScheduleRecord,
     NotificationRecord,
+    PaymentInvoiceRecord,
+    PrescriptionRecord,
     Profile,
     SpecialtyRecord,
     UserPreference,
@@ -531,6 +537,197 @@ async def seed_demo_data(session: AsyncSession) -> None:
                     value=94,
                     measurement_context="Fasting",
                     measured_at=now - timedelta(hours=8),
+                ),
+            ]
+        )
+
+    existing_appt = await session.scalar(
+        select(AppointmentRecord.id).where(AppointmentRecord.user_id == DEMO_USER_ID)
+    )
+    if existing_appt is None:
+        appt1_id = "appt-001"
+        appt2_id = "appt-002"
+        session.add_all(
+            [
+                AppointmentRecord(
+                    id=appt1_id,
+                    user_id=DEMO_USER_ID,
+                    doctor_id="doc-001",
+                    doctor_name="Dr. Elena Vance",
+                    doctor_specialty="Cardiology",
+                    scheduled_at=now + timedelta(hours=3),
+                    visit_type="video",
+                    status="confirmed",
+                    reason="Routine blood pressure & ECG follow-up",
+                    fee_amount=120.0,
+                ),
+                AppointmentRecord(
+                    id=appt2_id,
+                    user_id=DEMO_USER_ID,
+                    doctor_id="doc-003",
+                    doctor_name="Dr. Amara Okafor",
+                    doctor_specialty="Dermatology",
+                    scheduled_at=now - timedelta(days=9),
+                    visit_type="in_person",
+                    status="completed",
+                    reason="Annual skin check and dry patch assessment",
+                    fee_amount=95.0,
+                ),
+            ]
+        )
+        session.add_all(
+            [
+                ConsultationMessageRecord(
+                    id="msg-001",
+                    appointment_id=appt1_id,
+                    user_id=DEMO_USER_ID,
+                    sender="system",
+                    sender_name="Healora",
+                    content="Simulated telehealth room ready for Dr. Elena Vance.",
+                    sent_at=now - timedelta(minutes=2),
+                ),
+                PaymentInvoiceRecord(
+                    id="inv-001",
+                    user_id=DEMO_USER_ID,
+                    appointment_id=appt1_id,
+                    title="Cardiology (Video Consultation)",
+                    doctor_name="Dr. Elena Vance",
+                    amount=120.0,
+                    method="card",
+                    status="paid",
+                    method_detail="Demo Card •••• 4242",
+                    issued_at=now - timedelta(days=1),
+                ),
+            ]
+        )
+
+    existing_med = await session.scalar(
+        select(MedicationScheduleRecord.id).where(
+            MedicationScheduleRecord.user_id == DEMO_USER_ID
+        )
+    )
+    if existing_med is None:
+        session.add_all(
+            [
+                MedicationScheduleRecord(
+                    id="med-001",
+                    user_id=DEMO_USER_ID,
+                    medication_name="Lisinopril",
+                    dosage="10 mg tablet",
+                    time_slot="morning",
+                    scheduled_time_label="08:00 AM",
+                    reminder_enabled=True,
+                    taken_today=True,
+                ),
+                MedicationScheduleRecord(
+                    id="med-002",
+                    user_id=DEMO_USER_ID,
+                    medication_name="Vitamin D3",
+                    dosage="2000 IU softgel",
+                    time_slot="afternoon",
+                    scheduled_time_label="01:00 PM",
+                    reminder_enabled=True,
+                    taken_today=False,
+                ),
+                MedicationScheduleRecord(
+                    id="med-003",
+                    user_id=DEMO_USER_ID,
+                    medication_name="Atorvastatin",
+                    dosage="20 mg tablet",
+                    time_slot="bedtime",
+                    scheduled_time_label="09:30 PM",
+                    reminder_enabled=False,
+                    taken_today=False,
+                ),
+            ]
+        )
+
+    existing_rec = await session.scalar(
+        select(MedicalRecordEntry.id).where(MedicalRecordEntry.user_id == DEMO_USER_ID)
+    )
+    if existing_rec is None:
+        session.add_all(
+            [
+                MedicalRecordEntry(
+                    id="rec-001",
+                    user_id=DEMO_USER_ID,
+                    title="Comprehensive Lipid & Metabolic Panel",
+                    category="lab_result",
+                    provider_name="Dr. Elena Vance",
+                    facility_name="Healora Heart & Vascular Clinic",
+                    recorded_date=now - timedelta(days=5),
+                    summary="LDL slightly elevated; fasting glucose and HbA1c within healthy range.",
+                    findings=[
+                        {
+                            "label": "Total Cholesterol",
+                            "value": "194",
+                            "unit": "mg/dL",
+                            "reference_range": "< 200",
+                            "is_abnormal": False,
+                        },
+                        {
+                            "label": "LDL Cholesterol",
+                            "value": "118",
+                            "unit": "mg/dL",
+                            "reference_range": "< 100",
+                            "is_abnormal": True,
+                        },
+                        {
+                            "label": "Fasting Glucose",
+                            "value": "94",
+                            "unit": "mg/dL",
+                            "reference_range": "70 - 99",
+                            "is_abnormal": False,
+                        },
+                    ],
+                    attachment_label="lipid_panel_demo.pdf",
+                ),
+                MedicalRecordEntry(
+                    id="rec-002",
+                    user_id=DEMO_USER_ID,
+                    title="Right Knee X-Ray (2 Views)",
+                    category="imaging",
+                    provider_name="Dr. Mateo Alvarez",
+                    facility_name="Healora Orthopedics & Sports Med",
+                    recorded_date=now - timedelta(days=18),
+                    summary="Normal joint alignment without acute fracture or effusion.",
+                    findings=[],
+                    attachment_label="knee_xray_demo.pdf",
+                ),
+            ]
+        )
+
+    existing_rx = await session.scalar(
+        select(PrescriptionRecord.id).where(PrescriptionRecord.user_id == DEMO_USER_ID)
+    )
+    if existing_rx is None:
+        session.add_all(
+            [
+                PrescriptionRecord(
+                    id="rx-001",
+                    user_id=DEMO_USER_ID,
+                    doctor_name="Dr. Elena Vance",
+                    medication_name="Lisinopril",
+                    dosage="10 mg",
+                    frequency="Once daily in the morning",
+                    instructions="Take with water; monitor home blood pressure.",
+                    refills_remaining=2,
+                    status="active",
+                    issued_date=now - timedelta(days=14),
+                    expiry_date=now + timedelta(days=160),
+                ),
+                PrescriptionRecord(
+                    id="rx-002",
+                    user_id=DEMO_USER_ID,
+                    doctor_name="Dr. Marcus Chen",
+                    medication_name="Cetirizine",
+                    dosage="10 mg",
+                    frequency="Once daily as needed",
+                    instructions="Take in the evening for seasonal allergies.",
+                    refills_remaining=1,
+                    status="active",
+                    issued_date=now - timedelta(days=30),
+                    expiry_date=now + timedelta(days=90),
                 ),
             ]
         )

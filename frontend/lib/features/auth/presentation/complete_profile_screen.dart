@@ -1,10 +1,15 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
 import 'package:mediconnect/core/widgets/healora_logo.dart';
+import 'package:mediconnect/core/widgets/patient_avatar.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 
 class _CountryCodeOption {
@@ -30,12 +35,14 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _allergiesController = TextEditingController();
+  final _imagePicker = ImagePicker();
 
   DateTime? _dateOfBirth;
   String _gender = 'Prefer not to say';
   String _bloodGroup = 'O+';
   String _dialCode = '+1';
-  bool _hasDemoPhoto = false;
+  Uint8List? _pendingAvatarBytes;
+  bool _isUploadingPhoto = false;
   bool _isSubmitting = false;
 
   static const _genderOptions = [
@@ -98,8 +105,114 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
     }
   }
 
-  Future<void> _openPhotoSheet() async {
-    await showModalBottomSheet<void>(
+  Future<void> _pickAndUploadPhoto(ImageSource source) async {
+    try {
+      final picked = await _imagePicker.pickImage(
+        source: source,
+        maxWidth: 512,
+        maxHeight: 512,
+        imageQuality: 80,
+      );
+      if (picked == null || !mounted) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      if (bytes.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Selected image file is empty.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+      if (bytes.length > 2 * 1024 * 1024) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please choose an image smaller than 2 MB.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+
+      setState(() {
+        _pendingAvatarBytes = bytes;
+        _isUploadingPhoto = true;
+      });
+      await ref.read(authControllerProvider.notifier).uploadProfileAvatar(
+            bytes: bytes,
+            filename: picked.name.isNotEmpty ? picked.name : 'avatar.jpg',
+          );
+      if (!mounted) return;
+      setState(() {
+        _pendingAvatarBytes = null;
+        _isUploadingPhoto = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile photo uploaded.')),
+      );
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _pendingAvatarBytes = null;
+        _isUploadingPhoto = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.message ??
+                'Unable to access camera or photos. Check device permissions.',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } on AppException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _pendingAvatarBytes = null;
+        _isUploadingPhoto = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: AppColors.error),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _pendingAvatarBytes = null;
+        _isUploadingPhoto = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not upload profile photo. Please try again.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+  }
+
+  Future<void> _removePhoto() async {
+    setState(() => _isUploadingPhoto = true);
+    try {
+      await ref.read(authControllerProvider.notifier).removeProfileAvatar();
+      if (!mounted) return;
+      setState(() {
+        _pendingAvatarBytes = null;
+        _isUploadingPhoto = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile photo removed.')),
+      );
+    } on AppException catch (e) {
+      if (!mounted) return;
+      setState(() => _isUploadingPhoto = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: AppColors.error),
+      );
+    }
+  }
+
+  Future<void> _openPhotoSheet(bool hasUploadedPhoto) async {
+    final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -112,32 +225,32 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Profile Photo (Demo)',
+                  'Profile Photo',
                   style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
                 ),
                 const SizedBox(height: 10),
                 ListTile(
-                  leading: const Icon(LucideIcons.camera),
-                  title: const Text('Use Demo Avatar'),
-                  subtitle: const Text('Apply sample illustrated portrait'),
-                  onTap: () {
-                    setState(() => _hasDemoPhoto = true);
-                    Navigator.of(sheetCtx).pop();
-                  },
+                  leading: const Icon(LucideIcons.image),
+                  title: const Text('Choose from Gallery'),
+                  subtitle: const Text('Select a photo from your device'),
+                  onTap: () => Navigator.of(sheetCtx).pop('gallery'),
                 ),
-                if (_hasDemoPhoto)
+                ListTile(
+                  leading: const Icon(LucideIcons.camera),
+                  title: const Text('Take a Photo'),
+                  subtitle: const Text('Capture a new photo with your camera'),
+                  onTap: () => Navigator.of(sheetCtx).pop('camera'),
+                ),
+                if (hasUploadedPhoto)
                   ListTile(
                     leading: const Icon(
                       LucideIcons.trash2,
                       color: AppColors.error,
                     ),
                     title: const Text('Remove Photo'),
-                    onTap: () {
-                      setState(() => _hasDemoPhoto = false);
-                      Navigator.of(sheetCtx).pop();
-                    },
+                    onTap: () => Navigator.of(sheetCtx).pop('remove'),
                   ),
               ],
             ),
@@ -145,6 +258,14 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
         );
       },
     );
+    if (!mounted || action == null) return;
+    if (action == 'gallery') {
+      await _pickAndUploadPhoto(ImageSource.gallery);
+    } else if (action == 'camera') {
+      await _pickAndUploadPhoto(ImageSource.camera);
+    } else if (action == 'remove') {
+      await _removePhoto();
+    }
   }
 
   Future<void> _openGenderSheet() async {
@@ -331,6 +452,8 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
     final surfaceColor = isDark ? AppColors.darkSurface : AppColors.surface;
     final subtleText = Theme.of(context).colorScheme.onSurfaceVariant;
     final patient = ref.watch(authControllerProvider).value;
+    final hasUploadedPhoto =
+        _pendingAvatarBytes != null || (patient?.avatarUrl?.isNotEmpty ?? false);
 
     return Scaffold(
       body: SafeArea(
@@ -351,7 +474,7 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                         const HealoraBrandHeader(),
                         TextButton(
                           key: const Key('completeProfileSkipTopButton'),
-                          onPressed: _isSubmitting
+                          onPressed: (_isSubmitting || _isUploadingPhoto)
                               ? null
                               : () => _save(skip: true),
                           child: Text(
@@ -392,32 +515,40 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                       child: InkWell(
                         key: const Key('completeProfilePhotoButton'),
                         customBorder: const CircleBorder(),
-                        onTap: _openPhotoSheet,
+                        onTap: (_isSubmitting || _isUploadingPhoto)
+                            ? null
+                            : () => _openPhotoSheet(hasUploadedPhoto),
                         child: Stack(
                           children: [
-                            CircleAvatar(
+                            PatientAvatar(
+                              avatarUrl: patient?.avatarUrl,
+                              previewBytes: _pendingAvatarBytes,
+                              fallbackIcon: LucideIcons.user,
                               radius: 40,
                               backgroundColor: isDark
                                   ? const Color(0xFF0E3E3A)
                                   : AppColors.primaryContainer,
-                              child: _hasDemoPhoto
-                                  ? Text(
-                                      (_nameController.text.trim().isNotEmpty
-                                              ? _nameController.text.trim()[0]
-                                              : 'A')
-                                          .toUpperCase(),
-                                      style: TextStyle(
-                                        color: primaryColor,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 28,
-                                      ),
-                                    )
-                                  : Icon(
-                                      LucideIcons.user,
-                                      size: 34,
-                                      color: primaryColor,
-                                    ),
+                              foregroundColor: primaryColor,
                             ),
+                            if (_isUploadingPhoto)
+                              Positioned.fill(
+                                child: Container(
+                                  decoration: const BoxDecoration(
+                                    color: Colors.black45,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Center(
+                                    child: SizedBox(
+                                      width: 24,
+                                      height: 24,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.4,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             Positioned(
                               right: 0,
                               bottom: 0,
@@ -447,9 +578,11 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      _hasDemoPhoto
-                          ? 'Demo avatar selected • Tap to change'
-                          : 'Add profile photo (optional)',
+                      _isUploadingPhoto
+                          ? 'Uploading profile photo...'
+                          : hasUploadedPhoto
+                              ? 'Profile photo uploaded • Tap to change'
+                              : 'Add profile photo (optional)',
                       textAlign: TextAlign.center,
                       style: textTheme.labelSmall?.copyWith(color: subtleText),
                     ),
@@ -669,7 +802,9 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                         foregroundColor:
                             isDark ? AppColors.darkBackground : Colors.white,
                       ),
-                      onPressed: _isSubmitting ? null : () => _save(),
+                      onPressed: (_isSubmitting || _isUploadingPhoto)
+                          ? null
+                          : () => _save(),
                       child: _isSubmitting
                           ? SizedBox(
                               height: 20,
@@ -686,8 +821,9 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                     const SizedBox(height: 8),
                     TextButton(
                       key: const Key('completeProfileSkipBottomButton'),
-                      onPressed:
-                          _isSubmitting ? null : () => _save(skip: true),
+                      onPressed: (_isSubmitting || _isUploadingPhoto)
+                          ? null
+                          : () => _save(skip: true),
                       child: Text(
                         'Skip for now',
                         style: TextStyle(color: subtleText),

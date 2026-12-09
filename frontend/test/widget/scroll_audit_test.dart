@@ -198,9 +198,15 @@ void main() {
         true,
       ),
       (
+        'BookAppointmentFlowOverview',
+        const BookAppointmentScreen(),
+        find.byKey(const Key('bookingStep1ContinueButton')),
+        true,
+      ),
+      (
         'BookAppointmentScreen',
         const BookAppointmentScreen(doctorId: 'doc-001'),
-        find.byKey(const Key('confirmBookingButton')),
+        find.byKey(const Key('bookingStep3ContinueButton')),
         true,
       ),
       (

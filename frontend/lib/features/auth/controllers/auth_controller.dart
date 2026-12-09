@@ -149,6 +149,24 @@ class AuthController extends AsyncNotifier<Patient?> {
     return updated;
   }
 
+  Future<Patient> uploadProfileAvatar({
+    required List<int> bytes,
+    required String filename,
+  }) async {
+    final updated = await ref.read(authRepositoryProvider).uploadProfileAvatar(
+          bytes: bytes,
+          filename: filename,
+        );
+    state = AsyncData(updated);
+    return updated;
+  }
+
+  Future<Patient> removeProfileAvatar() async {
+    final updated = await ref.read(authRepositoryProvider).removeProfileAvatar();
+    state = AsyncData(updated);
+    return updated;
+  }
+
   Future<Patient> addFamilyMember(FamilyMember member) async {
     final updated =
         await ref.read(authRepositoryProvider).addFamilyMember(member);

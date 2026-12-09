@@ -17,6 +17,7 @@ import 'package:mediconnect/data/remote/remote_auth_repository.dart';
 import 'package:mediconnect/data/remote/remote_discovery_repository.dart';
 import 'package:mediconnect/data/remote/remote_doctor_repository.dart';
 import 'package:mediconnect/data/remote/remote_notification_repository.dart';
+import 'package:mediconnect/data/remote/remote_phase3_repositories.dart';
 import 'package:mediconnect/data/repositories/appointment_repository.dart';
 import 'package:mediconnect/data/repositories/auth_repository.dart';
 import 'package:mediconnect/data/repositories/consultation_repository.dart';
@@ -67,23 +68,33 @@ final doctorRepositoryProvider = Provider<DoctorRepository>(
 );
 
 final appointmentRepositoryProvider = Provider<AppointmentRepository>(
-  (ref) => MockAppointmentRepository(ref.watch(mockDataStoreProvider)),
+  (ref) => _useMockData
+      ? MockAppointmentRepository(ref.watch(mockDataStoreProvider))
+      : RemoteAppointmentRepository(ref.watch(apiClientProvider)),
 );
 
 final medicalRecordRepositoryProvider = Provider<MedicalRecordRepository>(
-  (ref) => MockMedicalRecordRepository(ref.watch(mockDataStoreProvider)),
+  (ref) => _useMockData
+      ? MockMedicalRecordRepository(ref.watch(mockDataStoreProvider))
+      : RemoteMedicalRecordRepository(ref.watch(apiClientProvider)),
 );
 
 final prescriptionRepositoryProvider = Provider<PrescriptionRepository>(
-  (ref) => MockPrescriptionRepository(ref.watch(mockDataStoreProvider)),
+  (ref) => _useMockData
+      ? MockPrescriptionRepository(ref.watch(mockDataStoreProvider))
+      : RemotePrescriptionRepository(ref.watch(apiClientProvider)),
 );
 
 final consultationRepositoryProvider = Provider<ConsultationRepository>(
-  (ref) => MockConsultationRepository(ref.watch(mockDataStoreProvider)),
+  (ref) => _useMockData
+      ? MockConsultationRepository(ref.watch(mockDataStoreProvider))
+      : RemoteConsultationRepository(ref.watch(apiClientProvider)),
 );
 
 final medicationRepositoryProvider = Provider<MedicationRepository>(
-  (ref) => MockMedicationRepository(ref.watch(mockDataStoreProvider)),
+  (ref) => _useMockData
+      ? MockMedicationRepository(ref.watch(mockDataStoreProvider))
+      : RemoteMedicationRepository(ref.watch(apiClientProvider)),
 );
 
 final notificationRepositoryProvider = Provider<NotificationRepository>(
@@ -93,11 +104,15 @@ final notificationRepositoryProvider = Provider<NotificationRepository>(
 );
 
 final paymentRepositoryProvider = Provider<PaymentRepository>(
-  (ref) => MockPaymentRepository(ref.watch(mockDataStoreProvider)),
+  (ref) => _useMockData
+      ? MockPaymentRepository(ref.watch(mockDataStoreProvider))
+      : RemotePaymentRepository(ref.watch(apiClientProvider)),
 );
 
 final supportRepositoryProvider = Provider<SupportRepository>(
-  (ref) => MockSupportRepository(ref.watch(mockDataStoreProvider)),
+  (ref) => _useMockData
+      ? MockSupportRepository(ref.watch(mockDataStoreProvider))
+      : RemoteSupportRepository(ref.watch(apiClientProvider)),
 );
 
 final discoveryRepositoryProvider = Provider<DiscoveryRepository>(

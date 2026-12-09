@@ -102,6 +102,20 @@ class RecordsController extends AsyncNotifier<List<MedicalRecord>> {
     return created;
   }
 
+  Future<MedicalRecord> updateRecord(MedicalRecord record) async {
+    final updated =
+        await ref.read(medicalRecordRepositoryProvider).updateRecord(record);
+    ref.invalidate(recordDetailProvider(record.id));
+    await refresh();
+    return updated;
+  }
+
+  Future<void> deleteRecord(String recordId) async {
+    await ref.read(medicalRecordRepositoryProvider).deleteRecord(recordId);
+    ref.invalidate(recordDetailProvider(recordId));
+    await refresh();
+  }
+
   Future<void> refresh() async {
     final patient = ref.read(authControllerProvider).value;
     if (patient == null) {

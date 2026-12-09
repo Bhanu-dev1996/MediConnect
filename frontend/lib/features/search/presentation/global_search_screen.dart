@@ -155,7 +155,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
                         ),
                         for (final fee in [100.0, 150.0, 200.0])
                           ChoiceChip(
-                            label: Text('≤ \$${fee.round()}'),
+                            label: Text('≤ ₹${fee.round()}'),
                             selected: draft.maxFee == fee,
                             onSelected: (_) => setSheetState(
                               () => draft = draft.copyWith(maxFee: fee),
@@ -415,7 +415,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
                               padding: const EdgeInsets.only(right: 6),
                               child: Chip(
                                 label: Text(
-                                  '≤ \$${searchState.filter.maxFee!.round()}',
+                                  '≤ ₹${searchState.filter.maxFee!.round()}',
                                 ),
                                 onDeleted: () => ref
                                     .read(

@@ -106,4 +106,24 @@ class MockMedicalRecordRepository implements MedicalRecordRepository {
     _store.records.insert(0, record);
     return record;
   }
+
+  @override
+  Future<MedicalRecord> updateRecord(MedicalRecord record) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+    final idx = _store.records.indexWhere((r) => r.id == record.id);
+    if (idx == -1) {
+      throw const AppException(
+        'Medical record not found.',
+        type: AppErrorType.notFound,
+      );
+    }
+    _store.records[idx] = record;
+    return record;
+  }
+
+  @override
+  Future<void> deleteRecord(String recordId) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+    _store.records.removeWhere((r) => r.id == recordId);
+  }
 }

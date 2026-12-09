@@ -48,4 +48,28 @@ class MedicalRecord {
   final String summary;
   final List<RecordFinding> findings;
   final String? attachmentLabel;
+
+  MedicalRecord copyWith({
+    String? title,
+    RecordCategory? category,
+    String? providerName,
+    String? facilityName,
+    DateTime? recordedDate,
+    String? summary,
+    List<RecordFinding>? findings,
+    String? attachmentLabel,
+  }) {
+    return MedicalRecord(
+      id: id,
+      patientId: patientId,
+      title: title ?? this.title,
+      category: category ?? this.category,
+      providerName: providerName ?? this.providerName,
+      facilityName: facilityName ?? this.facilityName,
+      recordedDate: recordedDate ?? this.recordedDate,
+      summary: summary ?? this.summary,
+      findings: findings ?? this.findings,
+      attachmentLabel: attachmentLabel ?? this.attachmentLabel,
+    );
+  }
 }

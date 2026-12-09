@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
+import 'package:mediconnect/core/widgets/patient_avatar.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 
@@ -176,16 +177,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 children: [
                   Row(
                     children: [
-                      CircleAvatar(
+                      PatientAvatar(
                         radius: 26,
+                        avatarUrl: patient.avatarUrl,
+                        fallbackInitials:
+                            patient.firstName.substring(0, 1).toUpperCase(),
                         backgroundColor: AppColors.primaryContainer,
-                        child: Text(
-                          patient.firstName.substring(0, 1).toUpperCase(),
-                          style: const TextStyle(
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 20,
-                          ),
+                        foregroundColor: AppColors.primary,
+                        initialsStyle: const TextStyle(
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 20,
                         ),
                       ),
                       const SizedBox(width: 12),

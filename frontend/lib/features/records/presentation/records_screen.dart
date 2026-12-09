@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
 import 'package:mediconnect/core/widgets/async_value_view.dart';
 import 'package:mediconnect/core/widgets/empty_state_view.dart';
 import 'package:mediconnect/core/widgets/status_badge.dart';
 import 'package:mediconnect/domain/models/medical_record.dart';
+import 'package:mediconnect/features/appointments/presentation/booking_flow_widgets.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
+import 'package:mediconnect/features/home/controllers/home_dashboard_providers.dart';
 import 'package:mediconnect/features/records/controllers/records_controller.dart';
 import 'package:mediconnect/features/records/presentation/add_record_sheet.dart';
 import 'package:mediconnect/features/records/presentation/vitals_trend_card.dart';
@@ -100,141 +103,206 @@ class _RecordsScreenState extends ConsumerState<RecordsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryColor = isDark ? AppColors.secondary : AppColors.primary;
+    final subtleText = Theme.of(context).colorScheme.onSurfaceVariant;
+    final textTheme = Theme.of(context).textTheme;
+
     final filter = ref.watch(recordsFilterProvider);
     final recordsAsync = ref.watch(recordsControllerProvider);
+    final isOffline = ref.watch(dashboardOfflineProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Medical Records'),
-        actions: [
-          IconButton(
-            tooltip: 'Medical History',
-            onPressed: _showMedicalHistorySheet,
-            icon: const Icon(Icons.history_edu_outlined),
-          ),
-          IconButton(
-            tooltip: 'Prescriptions',
-            onPressed: () => context.push('/prescriptions'),
-            icon: const Icon(Icons.medication_outlined),
-          ),
-        ],
-      ),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('addRecordFab'),
         onPressed: _openAddRecord,
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
+        backgroundColor: primaryColor,
+        foregroundColor: isDark ? AppColors.darkBackground : Colors.white,
         icon: const Icon(Icons.add_rounded),
         label: const Text('Add Record'),
       ),
       body: SafeArea(
-        top: false,
         child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: TextField(
-              key: const Key('recordsSearchField'),
-              controller: _searchController,
-              onChanged: (value) {
-                ref.read(recordsFilterProvider.notifier).setQuery(value);
-              },
-              decoration: InputDecoration(
-                hintText: 'Search lab results, visit notes...',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: filter.query.isNotEmpty
-                    ? IconButton(
-                        onPressed: () {
-                          _searchController.clear();
-                          ref.read(recordsFilterProvider.notifier).setQuery('');
-                        },
-                        icon: const Icon(Icons.close_rounded),
-                      )
-                    : null,
+          children: [
+            // Header
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 16, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Medical Records',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          'Secure access to reports & history',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: subtleText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Medical History',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _showMedicalHistorySheet,
+                    icon: const Icon(Icons.history_edu_outlined, size: 20),
+                  ),
+                  IconButton(
+                    tooltip: 'Prescriptions',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => context.push('/prescriptions'),
+                    icon: const Icon(Icons.medication_outlined, size: 20),
+                  ),
+                  FilledButton.icon(
+                    key: const Key('uploadRecordTopButton'),
+                    onPressed: () => context.push('/records/upload'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      backgroundColor: primaryColor,
+                      foregroundColor:
+                          isDark ? AppColors.darkBackground : Colors.white,
+                    ),
+                    icon: const Icon(LucideIcons.upload, size: 15),
+                    label: const Text('Upload'),
+                  ),
+                ],
               ),
             ),
-          ),
-          SizedBox(
-            height: 44,
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              scrollDirection: Axis.horizontal,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: const Text('All'),
-                    selected: filter.category == null,
-                    onSelected: (_) {
-                      ref.read(recordsFilterProvider.notifier).setCategory(null);
-                    },
-                  ),
+
+            // Search bar
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+              child: TextField(
+                key: const Key('recordsSearchField'),
+                controller: _searchController,
+                onChanged: (value) {
+                  ref.read(recordsFilterProvider.notifier).setQuery(value);
+                },
+                decoration: InputDecoration(
+                  hintText: 'Search medical records, labs, notes...',
+                  prefixIcon: const Icon(LucideIcons.search, size: 18),
+                  suffixIcon: filter.query.isNotEmpty
+                      ? IconButton(
+                          onPressed: () {
+                            _searchController.clear();
+                            ref
+                                .read(recordsFilterProvider.notifier)
+                                .setQuery('');
+                          },
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        )
+                      : null,
                 ),
-                for (final category in RecordCategory.values)
+              ),
+            ),
+
+            // Categories
+            SizedBox(
+              height: 44,
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                scrollDirection: Axis.horizontal,
+                children: [
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
-                      label: Text(category.label),
-                      selected: filter.category == category,
+                      label: const Text('All'),
+                      selected: filter.category == null,
                       onSelected: (_) {
                         ref
                             .read(recordsFilterProvider.notifier)
-                            .setCategory(category);
+                            .setCategory(null);
                       },
                     ),
                   ),
-              ],
+                  for (final category in RecordCategory.values)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(category.label),
+                        selected: filter.category == category,
+                        onSelected: (_) {
+                          ref
+                              .read(recordsFilterProvider.notifier)
+                              .setCategory(category);
+                        },
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: AsyncValueView<List<MedicalRecord>>(
-              value: recordsAsync,
-              loadingLabel: 'Loading records...',
-              onRetry: () =>
-                  ref.read(recordsControllerProvider.notifier).refresh(),
-              builder: (records) {
-                if (records.isEmpty) {
-                  return EmptyStateView(
-                    icon: Icons.folder_open_rounded,
-                    title: 'No medical records found',
-                    message:
-                        'Add a record manually or clear your active search filters.',
-                    actionLabel:
-                        filter.query.isNotEmpty || filter.category != null
-                            ? 'Clear Filters'
-                            : 'Add Record',
-                    onAction: () {
-                      if (filter.query.isNotEmpty || filter.category != null) {
-                        _searchController.clear();
-                        ref.read(recordsFilterProvider.notifier).reset();
-                      } else {
-                        _openAddRecord();
+            const SizedBox(height: 8),
+
+            Expanded(
+              child: AsyncValueView<List<MedicalRecord>>(
+                value: recordsAsync,
+                loadingLabel: 'Loading records...',
+                onRetry: () =>
+                    ref.read(recordsControllerProvider.notifier).refresh(),
+                builder: (records) {
+                  if (records.isEmpty) {
+                    return EmptyStateView(
+                      icon: Icons.folder_open_rounded,
+                      title: filter.category != null
+                          ? 'No ${filter.category!.label.toLowerCase()} records'
+                          : 'No medical records yet',
+                      message:
+                          'Upload a lab report or add a record manually to track it here.',
+                      actionLabel:
+                          filter.query.isNotEmpty || filter.category != null
+                              ? 'Clear Filters'
+                              : 'Upload First Record',
+                      onAction: () {
+                        if (filter.query.isNotEmpty || filter.category != null) {
+                          _searchController.clear();
+                          ref.read(recordsFilterProvider.notifier).reset();
+                        } else {
+                          context.push('/records/upload');
+                        }
+                      },
+                    );
+                  }
+
+                  return ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
+                    itemCount: records.length + (isOffline ? 2 : 1),
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    itemBuilder: (context, index) {
+                      if (isOffline && index == 0) {
+                        return const BookingInfoBanner.amber(
+                          icon: Icons.wifi_off_rounded,
+                          text:
+                              'Offline Cached Access — Viewing previously synced reports.',
+                        );
                       }
+                      final cardIdx = isOffline ? index - 1 : index;
+                      if (cardIdx == 0) {
+                        return const VitalsTrendCard();
+                      }
+                      final record = records[cardIdx - 1];
+                      return _RecordCard(
+                        record: record,
+                        onTap: () => context.push('/records/${record.id}'),
+                      );
                     },
                   );
-                }
-
-                return ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                  itemCount: records.length + 1,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    if (index == 0) {
-                      return const VitalsTrendCard();
-                    }
-                    final record = records[index - 1];
-                    return _RecordCard(
-                      record: record,
-                      onTap: () => context.push('/records/${record.id}'),
-                    );
-                  },
-                );
-              },
+                },
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }
@@ -251,20 +319,34 @@ class _RecordCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryColor = isDark ? AppColors.secondary : AppColors.primary;
+    final surfaceColor = isDark ? AppColors.darkSurface : AppColors.surface;
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
+    final subtleText = Theme.of(context).colorScheme.onSurfaceVariant;
     final textTheme = Theme.of(context).textTheme;
+
     final (icon, tone) = switch (record.category) {
       RecordCategory.labResult => (Icons.science_outlined, BadgeTone.info),
       RecordCategory.visitSummary => (
           Icons.assignment_outlined,
-          BadgeTone.success
+          BadgeTone.success,
         ),
       RecordCategory.imaging => (Icons.image_outlined, BadgeTone.warning),
-      RecordCategory.vitals => (Icons.monitor_heart_outlined, BadgeTone.neutral),
+      RecordCategory.vitals => (
+          Icons.monitor_heart_outlined,
+          BadgeTone.neutral,
+        ),
     };
 
-    return Card(
+    return Container(
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: borderColor),
+      ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -284,9 +366,7 @@ class _RecordCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Text(
                     DateFormatters.shortDate(record.recordedDate),
-                    style: textTheme.bodySmall?.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
+                    style: textTheme.bodySmall?.copyWith(color: subtleText),
                   ),
                 ],
               ),
@@ -294,15 +374,13 @@ class _RecordCard extends StatelessWidget {
               Text(
                 record.title,
                 style: textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 4),
               Text(
                 '${record.providerName} • ${record.facilityName}',
-                style: textTheme.bodySmall?.copyWith(
-                  color: AppColors.textSecondary,
-                ),
+                style: textTheme.bodySmall?.copyWith(color: subtleText),
               ),
               const SizedBox(height: 6),
               Text(
@@ -311,6 +389,31 @@ class _RecordCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: textTheme.bodyMedium,
               ),
+              if (record.attachmentLabel != null) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.picture_as_pdf_outlined,
+                      size: 15,
+                      color: primaryColor,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        record.attachmentLabel!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: primaryColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, size: 18, color: subtleText),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

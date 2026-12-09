@@ -52,6 +52,13 @@ abstract class AuthRepository {
     String? gender,
   });
 
+  Future<Patient> uploadProfileAvatar({
+    required List<int> bytes,
+    required String filename,
+  });
+
+  Future<Patient> removeProfileAvatar();
+
   Future<Patient> addFamilyMember(FamilyMember member);
   Future<Patient> removeFamilyMember(String memberId);
 

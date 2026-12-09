@@ -28,6 +28,10 @@ class _ConsultationScreenState extends ConsumerState<ConsultationScreen> {
   final _messageController = TextEditingController();
   final _scrollController = ScrollController();
 
+  bool _isCompleted = false;
+  bool _isConnectionInterrupted = false;
+  Duration _finalElapsed = Duration.zero;
+
   @override
   void dispose() {
     _messageController.dispose();
@@ -62,6 +66,332 @@ class _ConsultationScreenState extends ConsumerState<ConsultationScreen> {
         }
       });
     }
+  }
+
+  Future<void> _showEndConsultationSheet(
+    Appointment appt,
+    Duration elapsed,
+  ) async {
+    final shouldEnd = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetCtx) {
+        final isDark = Theme.of(sheetCtx).brightness == Brightness.dark;
+        final primaryColor = isDark ? AppColors.secondary : AppColors.primary;
+        final textTheme = Theme.of(sheetCtx).textTheme;
+        final subtleText = Theme.of(sheetCtx).colorScheme.onSurfaceVariant;
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 6, 22, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: CircleAvatar(
+                    radius: 26,
+                    backgroundColor: isDark
+                        ? const Color(0xFF3E181B)
+                        : AppColors.errorBg,
+                    child: const Icon(
+                      Icons.call_end_rounded,
+                      color: AppColors.error,
+                      size: 24,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'End consultation?',
+                  textAlign: TextAlign.center,
+                  style: textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Leaving now will end your simulated consultation with ${appt.doctorName}.',
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: subtleText,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                FilledButton(
+                  key: const Key('continueConsultationButton'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: primaryColor,
+                    foregroundColor:
+                        isDark ? AppColors.darkBackground : Colors.white,
+                  ),
+                  onPressed: () => Navigator.of(sheetCtx).pop(false),
+                  child: const Text('Continue Consultation'),
+                ),
+                const SizedBox(height: 8),
+                FilledButton(
+                  key: const Key('confirmEndConsultationButton'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.error,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.of(sheetCtx).pop(true),
+                  child: const Text('End Consultation'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (shouldEnd == true && mounted) {
+      setState(() {
+        _finalElapsed = elapsed;
+        _isCompleted = true;
+      });
+    }
+  }
+
+  String _referenceFor(Appointment appt) {
+    final cleaned = appt.id.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toUpperCase();
+    final suffix = cleaned.length >= 4
+        ? cleaned.substring(cleaned.length - 4)
+        : cleaned.padLeft(4, '0');
+    return 'HLR-VID-$suffix';
+  }
+
+  Widget _buildCompletedView(BuildContext context, Appointment appt) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryColor = isDark ? AppColors.secondary : AppColors.primary;
+    final surfaceColor = isDark ? AppColors.darkSurface : AppColors.surface;
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
+    final subtleText = Theme.of(context).colorScheme.onSurfaceVariant;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Scaffold(
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(22, 32, 22, 32),
+              children: [
+                Center(
+                  child: Container(
+                    width: 68,
+                    height: 68,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isDark
+                          ? const Color(0xFF143524)
+                          : AppColors.successBg,
+                    ),
+                    child: Icon(
+                      Icons.check_circle_rounded,
+                      size: 38,
+                      color: isDark ? AppColors.success : AppColors.successText,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF0E3E3A)
+                          : AppColors.primaryContainer,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      'Simulated Session Complete',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: primaryColor,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Consultation completed',
+                  textAlign: TextAlign.center,
+                  style: textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  "Thank you for using Healora's simulated telehealth visit experience.",
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodyMedium?.copyWith(color: subtleText),
+                ),
+                const SizedBox(height: 22),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: surfaceColor,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: borderColor),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 22,
+                            backgroundColor: isDark
+                                ? const Color(0xFF0E3E3A)
+                                : AppColors.primaryContainer,
+                            child: Text(
+                              appt.doctorName
+                                  .replaceFirst('Dr. ', '')
+                                  .substring(0, 2)
+                                  .toUpperCase(),
+                              style: TextStyle(
+                                color: primaryColor,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  appt.doctorName,
+                                  style: textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  appt.doctorSpecialty,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: subtleText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Duration',
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: subtleText,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  DateFormatters.timer(_finalElapsed),
+                                  style: textTheme.bodySmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Reference',
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: subtleText,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _referenceFor(appt),
+                                  style: textTheme.bodySmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? AppColors.darkSurfaceAlt
+                              : AppColors.background,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: borderColor),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Session Summary (Demo)',
+                              style: textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Simulated clinician consultation completed. Follow-up summary and notes are ready in your records.',
+                              style: textTheme.bodySmall?.copyWith(
+                                color: subtleText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+                FilledButton(
+                  key: const Key('viewMedicalRecordsFromConsultButton'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: primaryColor,
+                    foregroundColor:
+                        isDark ? AppColors.darkBackground : Colors.white,
+                  ),
+                  onPressed: () => context.go('/records'),
+                  child: const Text('View Medical Records'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  key: const Key('consultCompletedHistoryButton'),
+                  onPressed: () =>
+                      context.go('/video-consultation?view=history'),
+                  child: const Text('Consultation History'),
+                ),
+                const SizedBox(height: 10),
+                TextButton(
+                  key: const Key('consultCompletedBackHomeButton'),
+                  onPressed: () => context.go('/home'),
+                  child: const Text('Back to Home'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _showVisitSummarySheet(Appointment appointment) {
@@ -123,6 +453,73 @@ class _ConsultationScreenState extends ConsumerState<ConsultationScreen> {
     }
 
     final appt = appointment;
+    if (_isCompleted) {
+      return _buildCompletedView(context, appt);
+    }
+    if (_isConnectionInterrupted) {
+      return Scaffold(
+        backgroundColor: AppColors.consultationStage,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: CircleAvatar(
+                    radius: 34,
+                    backgroundColor: const Color(0xFF3A2D12),
+                    child: const Icon(
+                      Icons.wifi_off_rounded,
+                      size: 30,
+                      color: AppColors.warning,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'Connection interrupted',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Your simulated video consultation lost network connectivity. We are holding your session — tap below to reconnect.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70, height: 1.45),
+                ),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.secondary,
+                    foregroundColor: AppColors.darkBackground,
+                  ),
+                  onPressed: () =>
+                      setState(() => _isConnectionInterrupted = false),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('Reconnect Now'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white24),
+                  ),
+                  onPressed: () => context.pop(),
+                  child: const Text('Leave Consultation'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     final consultAsync =
         ref.watch(consultationControllerProvider(widget.appointmentId));
 
@@ -144,6 +541,11 @@ class _ConsultationScreenState extends ConsumerState<ConsultationScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Simulate network drop',
+            onPressed: () => setState(() => _isConnectionInterrupted = true),
+            icon: const Icon(Icons.wifi_tethering_rounded),
+          ),
           IconButton(
             tooltip: 'Visit Info',
             onPressed: () => _showVisitSummarySheet(appt),
@@ -300,7 +702,8 @@ class _ConsultationScreenState extends ConsumerState<ConsultationScreen> {
                           icon: Icons.call_end_rounded,
                           label: 'End',
                           isDestructive: true,
-                          onTap: () => context.pop(),
+                          onTap: () =>
+                              _showEndConsultationSheet(appt, state.elapsed),
                         ),
                       ],
                     ),
@@ -321,9 +724,17 @@ class _ConsultationScreenState extends ConsumerState<ConsultationScreen> {
                 top: false,
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                  decoration: const BoxDecoration(
-                    color: AppColors.surface,
-                    border: Border(top: BorderSide(color: AppColors.border)),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? AppColors.darkSurface
+                        : AppColors.surface,
+                    border: Border(
+                      top: BorderSide(
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? AppColors.darkBorder
+                            : AppColors.border,
+                      ),
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -441,6 +852,7 @@ class _MessageBubble extends StatelessWidget {
       );
     }
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isPatient = message.sender == MessageSender.patient;
     return Align(
       alignment: isPatient ? Alignment.centerRight : Alignment.centerLeft,
@@ -449,9 +861,15 @@ class _MessageBubble extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         constraints: const BoxConstraints(maxWidth: 300),
         decoration: BoxDecoration(
-          color: isPatient ? AppColors.primary : AppColors.surface,
+          color: isPatient
+              ? AppColors.primary
+              : (isDark ? AppColors.darkSurface : AppColors.surface),
           borderRadius: BorderRadius.circular(14),
-          border: isPatient ? null : Border.all(color: AppColors.border),
+          border: isPatient
+              ? null
+              : Border.all(
+                  color: isDark ? AppColors.darkBorder : AppColors.border,
+                ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -459,7 +877,11 @@ class _MessageBubble extends StatelessWidget {
             Text(
               message.content,
               style: TextStyle(
-                color: isPatient ? Colors.white : AppColors.textPrimary,
+                color: isPatient
+                    ? Colors.white
+                    : (isDark
+                        ? AppColors.darkTextPrimary
+                        : AppColors.textPrimary),
               ),
             ),
             const SizedBox(height: 4),
@@ -467,7 +889,11 @@ class _MessageBubble extends StatelessWidget {
               DateFormatters.time(message.sentAt),
               style: TextStyle(
                 fontSize: 10,
-                color: isPatient ? Colors.white70 : AppColors.textSecondary,
+                color: isPatient
+                    ? Colors.white70
+                    : (isDark
+                        ? AppColors.darkTextSecondary
+                        : AppColors.textSecondary),
               ),
             ),
           ],
