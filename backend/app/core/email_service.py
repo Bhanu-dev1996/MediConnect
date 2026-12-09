@@ -1,12 +1,20 @@
 import asyncio
 from email.message import EmailMessage
-from html import escape
 import smtplib
 import ssl
 
 import httpx
 
 from app.core.config import Settings, get_settings
+# pyrefly: ignore[missing-import]
+from app.core.email_templates import (
+    render_appointment_confirmation_email,
+    render_appointment_reminder_email,
+    render_password_changed_email,
+    render_password_reset_email,
+    render_verification_email,
+    render_welcome_email,
+)
 
 
 class EmailDeliveryError(RuntimeError):
@@ -20,44 +28,6 @@ def is_email_configured(settings: Settings | None = None) -> bool:
         or s.brevo_api_key.strip()
         or (s.smtp_host.strip() and s.smtp_user.strip() and s.smtp_password.strip())
     )
-
-
-def _build_reset_html(reset_link: str, recovery_code: str, app_link: str) -> str:
-    safe_link = escape(reset_link, quote=True)
-    safe_app_link = escape(app_link, quote=True)
-    safe_code = escape(recovery_code)
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<body style="margin:0;padding:24px;background:#f4f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#111827;">
-  <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:16px;padding:32px;border:1px solid #e5e7eb;">
-    <div style="font-size:13px;font-weight:700;letter-spacing:1.2px;color:#0f8b8d;text-transform:uppercase;">Healora Account Recovery</div>
-    <h1 style="font-size:22px;margin:10px 0 12px;">Reset your password</h1>
-    <p style="font-size:15px;line-height:1.55;color:#4b5563;margin:0 0 24px;">
-      We received a request to reset the password for your Healora account. Click the button below to choose a new password. This link expires in 30 minutes.
-    </p>
-    <p style="margin:0 0 24px;">
-      <a href="{safe_link}" style="display:inline-block;background:#0f8b8d;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:13px 24px;border-radius:10px;">
-        Reset Password
-      </a>
-    </p>
-    <p style="font-size:13px;color:#6b7280;margin:0 0 14px;">
-      Or open directly in the Healora Android app:
-      <a href="{safe_app_link}" style="color:#0f8b8d;">Open Healora App</a>
-    </p>
-    <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px;margin:0 0 20px;">
-      <div style="font-size:12px;color:#6b7280;margin-bottom:4px;">One-time recovery code (if entering manually in the app):</div>
-      <div style="font-family:monospace;font-size:15px;font-weight:700;color:#111827;letter-spacing:0.6px;">{safe_code}</div>
-    </div>
-    <p style="font-size:12px;line-height:1.5;color:#9ca3af;margin:0;">
-      If the button doesn't work, copy and paste this URL into your browser:<br />
-      <span style="word-break:break-all;color:#4b5563;">{safe_link}</span>
-    </p>
-    <p style="font-size:12px;color:#9ca3af;margin:18px 0 0;">
-      If you didn't request this reset, you can safely ignore this email.
-    </p>
-  </div>
-</body>
-</html>"""
 
 
 def _send_via_smtp(
@@ -95,30 +65,17 @@ def _send_via_smtp(
         raise EmailDeliveryError(f"SMTP delivery failed: {exc}") from exc
 
 
-async def send_password_reset_email(
+async def _dispatch_email(
     *,
     to_email: str,
-    reset_link: str,
-    recovery_code: str,
-    app_link: str,
+    subject: str,
+    text_body: str,
+    html_body: str,
 ) -> bool:
-    """Send password reset email via Resend, Brevo, or SMTP.
-
-    Returns True if an email provider was configured and sent the email,
-    or False when no email provider is configured (tests / local dev).
-    """
     settings = get_settings()
     if not is_email_configured(settings):
         return False
 
-    subject = "Reset your Healora password"
-    text_body = (
-        "Reset your Healora password\n\n"
-        f"Open this link to choose a new password (expires in 30 minutes):\n{reset_link}\n\n"
-        f"Or enter this one-time recovery code in the app: {recovery_code}\n\n"
-        "If you did not request a password reset, you can safely ignore this email."
-    )
-    html_body = _build_reset_html(reset_link, recovery_code, app_link)
     sender = (
         settings.smtp_from_email.strip()
         or settings.smtp_user.strip()
@@ -183,3 +140,155 @@ async def send_password_reset_email(
         html_body=html_body,
     )
     return True
+
+
+async def send_password_reset_email(
+    *,
+    to_email: str,
+    reset_link: str,
+    recovery_code: str = "",
+    app_link: str,
+    full_name: str = "",
+) -> bool:
+    """Send password reset email via Resend, Brevo, or SMTP."""
+    _ = recovery_code
+    subject, text_body, html_body = render_password_reset_email(
+        to_email=to_email,
+        reset_link=reset_link,
+        app_link=app_link,
+        full_name=full_name,
+    )
+    return await _dispatch_email(
+        to_email=to_email,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+    )
+
+
+async def send_verification_email(
+    *,
+    to_email: str,
+    full_name: str,
+    verify_link: str,
+    otp_code: str = "",
+    app_link: str,
+) -> bool:
+    """Send account email verification link + OTP via Resend, Brevo, or SMTP."""
+    subject, text_body, html_body = render_verification_email(
+        to_email=to_email,
+        full_name=full_name,
+        verify_link=verify_link,
+        app_link=app_link,
+        otp_code=otp_code,
+    )
+    return await _dispatch_email(
+        to_email=to_email,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+    )
+
+
+async def send_password_changed_email(
+    *,
+    to_email: str,
+    full_name: str,
+    changed_at: str | None = None,
+    device_info: str = "Healora App (Verified Session)",
+    security_url: str = "healora://login",
+) -> bool:
+    """Send password change security alert email."""
+    subject, text_body, html_body = render_password_changed_email(
+        to_email=to_email,
+        full_name=full_name,
+        changed_at=changed_at,
+        device_info=device_info,
+        security_url=security_url,
+    )
+    return await _dispatch_email(
+        to_email=to_email,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+    )
+
+
+async def send_welcome_email(
+    *,
+    to_email: str,
+    full_name: str,
+) -> bool:
+    """Send welcome email after account verification or Google onboarding."""
+    subject, text_body, html_body = render_welcome_email(
+        to_email=to_email,
+        full_name=full_name,
+    )
+    return await _dispatch_email(
+        to_email=to_email,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+    )
+
+
+async def send_appointment_confirmation_email(
+    *,
+    to_email: str,
+    full_name: str,
+    doctor_name: str,
+    doctor_subtitle: str,
+    specialty_label: str,
+    appointment_date: str,
+    appointment_time: str,
+    visit_type: str,
+    booking_id: str,
+    view_url: str = "healora://appointments",
+    reschedule_url: str = "healora://appointments",
+) -> bool:
+    """Send appointment confirmation email."""
+    subject, text_body, html_body = render_appointment_confirmation_email(
+        to_email=to_email,
+        full_name=full_name,
+        doctor_name=doctor_name,
+        doctor_subtitle=doctor_subtitle,
+        specialty_label=specialty_label,
+        appointment_date=appointment_date,
+        appointment_time=appointment_time,
+        visit_type=visit_type,
+        booking_id=booking_id,
+        view_url=view_url,
+        reschedule_url=reschedule_url,
+    )
+    return await _dispatch_email(
+        to_email=to_email,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+    )
+
+
+async def send_appointment_reminder_email(
+    *,
+    to_email: str,
+    full_name: str,
+    doctor_name: str,
+    clinic_name: str,
+    appointment_time: str,
+    details_url: str = "healora://appointments",
+) -> bool:
+    """Send 24-hour pre-visit reminder email."""
+    subject, text_body, html_body = render_appointment_reminder_email(
+        to_email=to_email,
+        full_name=full_name,
+        doctor_name=doctor_name,
+        clinic_name=clinic_name,
+        appointment_time=appointment_time,
+        details_url=details_url,
+    )
+    return await _dispatch_email(
+        to_email=to_email,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+    )

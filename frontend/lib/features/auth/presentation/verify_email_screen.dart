@@ -21,15 +21,18 @@ class VerifyEmailScreen extends ConsumerStatefulWidget {
   const VerifyEmailScreen({
     super.key,
     required this.email,
+    this.verificationCode,
   });
 
   final String email;
+  final String? verificationCode;
 
   @override
   ConsumerState<VerifyEmailScreen> createState() => _VerifyEmailScreenState();
 }
 
 class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
+  final _otpController = TextEditingController();
   Timer? _cooldownTimer;
   int _cooldownSeconds = 0;
   bool _isChecking = false;
@@ -41,7 +44,20 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
       widget.email.trim().isEmpty ? 'patient@healora.health' : widget.email.trim();
 
   @override
+  void initState() {
+    super.initState();
+    final preset = widget.verificationCode?.trim() ?? '';
+    if (preset.isNotEmpty) {
+      _otpController.text = preset;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _checkVerification();
+      });
+    }
+  }
+
+  @override
   void dispose() {
+    _otpController.dispose();
     _cooldownTimer?.cancel();
     super.dispose();
   }
@@ -68,20 +84,55 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
       _isChecking = true;
       _statusMessage = null;
     });
-    await Future<void>.delayed(const Duration(milliseconds: 220));
-    if (!mounted) return;
-    setState(() {
-      _isChecking = false;
-      _status = _VerifyStatus.verified;
-    });
+    try {
+      final code = _otpController.text.trim();
+      final verified = await ref
+          .read(authControllerProvider.notifier)
+          .checkEmailVerification(
+            email: _displayEmail,
+            otpCode: code.isEmpty ? null : code,
+          );
+      if (!mounted) return;
+      if (verified != null) {
+        setState(() {
+          _isChecking = false;
+          _status = _VerifyStatus.verified;
+        });
+      } else {
+        setState(() {
+          _isChecking = false;
+          _status = _VerifyStatus.notVerifiedYet;
+          _statusMessage =
+              'Your email is not verified yet. Open the verification link in your inbox or enter the 6-digit code below.';
+        });
+      }
+    } on AppException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isChecking = false;
+        _status = e.type == AppErrorType.validation
+            ? _VerifyStatus.notVerifiedYet
+            : _VerifyStatus.networkError;
+        _statusMessage = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isChecking = false;
+        _status = _VerifyStatus.networkError;
+        _statusMessage = 'Unable to check verification status. Please try again.';
+      });
+    }
   }
 
   Future<void> _continueToProfile() async {
     setState(() => _isCompleting = true);
     try {
-      await ref
-          .read(authControllerProvider.notifier)
-          .verifyEmail(email: widget.email);
+      final code = _otpController.text.trim();
+      await ref.read(authControllerProvider.notifier).verifyEmail(
+            email: _displayEmail,
+            otpCode: code.isEmpty ? null : code,
+          );
     } on AppException catch (e) {
       if (mounted) {
         setState(() {
@@ -96,15 +147,31 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
 
   Future<void> _resend() async {
     if (_cooldownSeconds > 0) return;
-    await ref
-        .read(authControllerProvider.notifier)
-        .resendVerificationEmail(_displayEmail);
-    _startCooldown();
-    if (mounted) {
-      setState(() {
-        _status = _VerifyStatus.resent;
-        _statusMessage = 'A new verification email has been sent.';
-      });
+    try {
+      await ref
+          .read(authControllerProvider.notifier)
+          .resendVerificationEmail(_displayEmail);
+      _startCooldown();
+      if (mounted) {
+        setState(() {
+          _status = _VerifyStatus.resent;
+          _statusMessage = 'A new verification email has been sent.';
+        });
+      }
+    } on AppException catch (e) {
+      if (mounted) {
+        setState(() {
+          _status = _VerifyStatus.networkError;
+          _statusMessage = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _status = _VerifyStatus.networkError;
+          _statusMessage = 'Unable to resend verification email right now.';
+        });
+      }
     }
   }
 
@@ -193,18 +260,28 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
       children: [
         Center(
           child: SizedBox(
-            width: 124,
-            height: 124,
+            width: 140,
+            height: 140,
             child: Stack(
               alignment: Alignment.center,
               children: [
                 Container(
-                  width: 112,
-                  height: 112,
+                  width: 132,
+                  height: 132,
                   decoration: BoxDecoration(
                     color: isDark
-                        ? AppColors.primary.withValues(alpha: 0.16)
-                        : const Color(0xFFD6F7EE),
+                        ? AppColors.primary.withValues(alpha: 0.10)
+                        : const Color(0xFFE6FBF5),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                Container(
+                  width: 98,
+                  height: 98,
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppColors.primary.withValues(alpha: 0.20)
+                        : const Color(0xFFD0F5EA),
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -221,14 +298,24 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
                       ),
                     ],
                   ),
-                  child: Icon(
-                    LucideIcons.shieldCheck,
-                    size: 34,
-                    color: primaryColor,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Icon(
+                        Icons.shield_rounded,
+                        size: 38,
+                        color: primaryColor,
+                      ),
+                      Icon(
+                        Icons.check_rounded,
+                        size: 18,
+                        color: isDark ? AppColors.darkBackground : Colors.white,
+                      ),
+                    ],
                   ),
                 ),
                 const Positioned(
-                  top: 10,
+                  top: 12,
                   right: 12,
                   child: CircleAvatar(
                     radius: 12,
@@ -330,7 +417,10 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
       _VerifyStatus.notVerifiedYet => (AppColors.warning, Icons.schedule_rounded),
       _VerifyStatus.expired => (AppColors.error, Icons.link_off_rounded),
       _VerifyStatus.networkError => (AppColors.error, Icons.wifi_off_rounded),
-      _ => (primaryColor, LucideIcons.shieldCheck),
+      _ => (
+          primaryColor,
+          _isChecking ? Icons.sync_rounded : LucideIcons.shieldCheck,
+        ),
     };
 
     return Column(
@@ -338,42 +428,54 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
       children: [
         Center(
           child: SizedBox(
-            width: 132,
-            height: 132,
+            width: 148,
+            height: 148,
             child: Stack(
               alignment: Alignment.center,
               children: [
                 Container(
-                  width: 120,
-                  height: 120,
+                  width: 136,
+                  height: 136,
                   decoration: BoxDecoration(
-                    color: isDark
-                        ? AppColors.primary.withValues(alpha: 0.16)
-                        : const Color(0xFFD6F7EE),
+                    color: isExpired
+                        ? (isDark
+                            ? AppColors.darkSurfaceAlt
+                            : const Color(0xFFF1F5F9))
+                        : (isDark
+                            ? AppColors.primary.withValues(alpha: 0.12)
+                            : const Color(0xFFE6FBF5)),
                     shape: BoxShape.circle,
                   ),
                 ),
                 Container(
-                  width: 76,
-                  height: 76,
+                  width: 104,
+                  height: 104,
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkSurface : Colors.white,
-                    borderRadius: BorderRadius.circular(22),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.06),
-                        blurRadius: 16,
-                      ),
-                    ],
+                    color: isExpired
+                        ? (isDark
+                            ? AppColors.darkSurface
+                            : const Color(0xFFE2E8F0))
+                        : (isDark
+                            ? AppColors.primary.withValues(alpha: 0.22)
+                            : const Color(0xFFD0F5EA)),
+                    shape: BoxShape.circle,
                   ),
-                  child: Icon(
-                    LucideIcons.mailOpen,
-                    size: 36,
-                    color: isExpired ? subtleText : primaryColor,
+                ),
+                CustomPaint(
+                  size: const Size(84, 78),
+                  painter: _VerifyEnvelopePainter(
+                    envelopeColor: isExpired
+                        ? (isDark ? const Color(0xFF475569) : const Color(0xFF64748B))
+                        : AppColors.primary,
+                    flapDarkColor: isExpired
+                        ? (isDark ? const Color(0xFF334155) : const Color(0xFF475569))
+                        : const Color(0xFF0A6C6E),
+                    letterColor: isDark ? AppColors.darkSurface : Colors.white,
+                    lineColor: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1),
                   ),
                 ),
                 Positioned(
-                  top: 10,
+                  top: 12,
                   right: 12,
                   child: Container(
                     padding: const EdgeInsets.all(6),
@@ -381,10 +483,40 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
                       color: isDark ? AppColors.darkSurface : Colors.white,
                       shape: BoxShape.circle,
                       border: Border.all(color: borderColor),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.08),
+                          blurRadius: 8,
+                        ),
+                      ],
                     ),
-                    child: Icon(badge.$2, size: 15, color: badge.$1),
+                    child: Icon(badge.$2, size: 14, color: badge.$1),
                   ),
                 ),
+                if (!isExpired)
+                  Positioned(
+                    bottom: 14,
+                    left: 14,
+                    child: Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: isDark ? AppColors.darkSurface : Colors.white,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: borderColor),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.08),
+                            blurRadius: 8,
+                          ),
+                        ],
+                      ),
+                      child: Icon(
+                        LucideIcons.lock,
+                        size: 13,
+                        color: primaryColor,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -424,7 +556,7 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
           isDark: isDark,
           primaryColor: primaryColor,
         ),
-        if (_statusMessage != null) ...[
+        if (_statusMessage != null && _status != _VerifyStatus.resent) ...[
           const SizedBox(height: 14),
           _StatusBanner(
             message: _statusMessage!,
@@ -503,7 +635,9 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
             onPressed: () {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text('Opening your email inbox (simulated)...'),
+                  content: Text(
+                    'Open your email app (Gmail/Mail) and tap Verify Email Address.',
+                  ),
                 ),
               );
             },
@@ -550,7 +684,7 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
               key: const Key('resendVerificationButton'),
               onPressed: _resend,
               child: Text(
-                'Resend Verification Email',
+                'Resend verification email',
                 style: TextStyle(
                   color: primaryColor,
                   fontWeight: FontWeight.w700,
@@ -572,50 +706,57 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
           ),
         ),
         const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkSurface : AppColors.background,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: borderColor),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                isExpired ? LucideIcons.info : LucideIcons.circleHelp,
-                size: 17,
-                color: subtleText,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isExpired
-                          ? 'Why did this happen?'
-                          : "Can't find the email?",
-                      style: textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      isExpired
-                          ? 'For your account security, verification links expire after a short period. Request a fresh link above.'
-                          : "Check your spam or junk folder. If the verification email doesn't arrive in a few minutes, try resending.",
-                      style: textTheme.bodySmall?.copyWith(
-                        color: subtleText,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
+        if (_status == _VerifyStatus.resent && _statusMessage != null)
+          _StatusBanner(
+            message: _statusMessage!,
+            status: _status,
+            isDark: isDark,
+          )
+        else
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.darkSurface : AppColors.background,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: borderColor),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  isExpired ? LucideIcons.info : LucideIcons.circleHelp,
+                  size: 17,
+                  color: subtleText,
                 ),
-              ),
-            ],
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isExpired
+                            ? 'Why did this happen?'
+                            : "Can't find the email?",
+                        style: textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        isExpired
+                            ? 'For your account security, verification links expire after a short period. Request a fresh link above.'
+                            : "Check your spam or junk folder. If the verification email doesn't arrive in a few minutes, try resending.",
+                        style: textTheme.bodySmall?.copyWith(
+                          color: subtleText,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }
@@ -715,4 +856,91 @@ class _StatusBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+class _VerifyEnvelopePainter extends CustomPainter {
+  const _VerifyEnvelopePainter({
+    required this.envelopeColor,
+    required this.flapDarkColor,
+    required this.letterColor,
+    required this.lineColor,
+  });
+
+  final Color envelopeColor;
+  final Color flapDarkColor;
+  final Color letterColor;
+  final Color lineColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // Back flap triangle behind the letter
+    final backFlap = Path()
+      ..moveTo(w * 0.08, h * 0.36)
+      ..lineTo(w * 0.50, h * 0.08)
+      ..lineTo(w * 0.92, h * 0.36)
+      ..lineTo(w * 0.92, h * 0.44)
+      ..lineTo(w * 0.08, h * 0.44)
+      ..close();
+    canvas.drawPath(backFlap, Paint()..color = flapDarkColor);
+
+    // Letter sheet peeking out of the open envelope
+    final letterRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(w * 0.18, h * 0.16, w * 0.64, h * 0.50),
+      const Radius.circular(8),
+    );
+    canvas.drawRRect(
+      letterRect,
+      Paint()..color = letterColor,
+    );
+    canvas.drawRRect(
+      letterRect,
+      Paint()
+        ..color = lineColor.withValues(alpha: 0.7)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+
+    final linePaint = Paint()
+      ..color = lineColor
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(w * 0.28, h * 0.29), Offset(w * 0.72, h * 0.29), linePaint);
+    canvas.drawLine(Offset(w * 0.28, h * 0.39), Offset(w * 0.66, h * 0.39), linePaint);
+    canvas.drawLine(Offset(w * 0.28, h * 0.49), Offset(w * 0.56, h * 0.49), linePaint);
+
+    // Front envelope pocket
+    final bodyRect = RRect.fromRectAndCorners(
+      Rect.fromLTWH(w * 0.08, h * 0.36, w * 0.84, h * 0.54),
+      bottomLeft: const Radius.circular(12),
+      bottomRight: const Radius.circular(12),
+    );
+    canvas.save();
+    canvas.clipRRect(bodyRect);
+
+    final frontLeft = Path()
+      ..moveTo(w * 0.08, h * 0.36)
+      ..lineTo(w * 0.50, h * 0.64)
+      ..lineTo(w * 0.92, h * 0.36)
+      ..lineTo(w * 0.92, h * 0.90)
+      ..lineTo(w * 0.08, h * 0.90)
+      ..close();
+    canvas.drawPath(frontLeft, Paint()..color = envelopeColor);
+
+    final bottomV = Path()
+      ..moveTo(w * 0.08, h * 0.90)
+      ..lineTo(w * 0.50, h * 0.60)
+      ..lineTo(w * 0.92, h * 0.90)
+      ..close();
+    canvas.drawPath(bottomV, Paint()..color = flapDarkColor.withValues(alpha: 0.32));
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _VerifyEnvelopePainter oldDelegate) =>
+      envelopeColor != oldDelegate.envelopeColor ||
+      flapDarkColor != oldDelegate.flapDarkColor ||
+      letterColor != oldDelegate.letterColor;
 }

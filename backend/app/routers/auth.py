@@ -9,7 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.deps import get_current_user, record_audit
-from app.core.email_service import EmailDeliveryError, send_password_reset_email
+from app.core.email_service import (
+    EmailDeliveryError,
+    is_email_configured,
+    send_password_changed_email,
+    send_password_reset_email,
+    send_verification_email,
+    send_welcome_email,
+)
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -63,6 +70,36 @@ async def _build_profile_out(db: AsyncSession, user: Profile) -> PatientProfileO
     )
 
 
+def _generate_verification_otp() -> str:
+    if is_email_configured():
+        return f"{secrets.randbelow(900000) + 100000}"
+    return "123456"
+
+
+async def _send_user_verification(
+    user: Profile, request: Request, otp: str
+) -> bool:
+    settings = get_settings()
+    base_url = (
+        settings.public_base_url.strip() or str(request.base_url)
+    ).rstrip("/")
+    verify_link = (
+        f"{base_url}/verify-email"
+        f"?email={quote(user.email)}&code={quote(otp)}"
+    )
+    app_link = (
+        f"healora://verify-email"
+        f"?email={quote(user.email)}&code={quote(otp)}"
+    )
+    return await send_verification_email(
+        to_email=user.email,
+        full_name=user.full_name,
+        verify_link=verify_link,
+        otp_code=otp,
+        app_link=app_link,
+    )
+
+
 @router.post(
     "/auth/register",
     response_model=AuthTokenResponse,
@@ -70,6 +107,7 @@ async def _build_profile_out(db: AsyncSession, user: Profile) -> PatientProfileO
 )
 async def register(
     payload: RegisterRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> AuthTokenResponse:
     normalized_email = payload.email.strip().lower()
@@ -82,7 +120,7 @@ async def register(
             detail="An account with this email already exists.",
         )
 
-    otp = "123456"
+    otp = _generate_verification_otp()
     user = Profile(
         full_name=payload.full_name.strip(),
         email=normalized_email,
@@ -101,11 +139,17 @@ async def register(
     await db.commit()
     await db.refresh(user)
 
+    sent = False
+    try:
+        sent = await _send_user_verification(user, request, otp)
+    except EmailDeliveryError:
+        sent = False
+
     return AuthTokenResponse(
         access_token=create_access_token(user.id, user.email),
         refresh_token=create_refresh_token(user.id, user.email),
         patient=await _build_profile_out(db, user),
-        demo_otp=otp,
+        demo_otp=None if sent else otp,
     )
 
 
@@ -216,7 +260,8 @@ async def google_sign_in(
     avatar_url = str(picture) if isinstance(picture, str) and picture else None
 
     user = await db.scalar(select(Profile).where(Profile.email == email))
-    if user is None:
+    is_new_google_user = user is None
+    if is_new_google_user:
         user = Profile(
             full_name=display_name[:80],
             email=email,
@@ -245,6 +290,11 @@ async def google_sign_in(
     )
     await db.commit()
     await db.refresh(user)
+    if is_new_google_user:
+        try:
+            await send_welcome_email(to_email=user.email, full_name=user.full_name)
+        except EmailDeliveryError:
+            pass
     return AuthTokenResponse(
         access_token=create_access_token(user.id, user.email, expires_delta=timedelta(days=7)),
         refresh_token=create_refresh_token(user.id, user.email),
@@ -267,6 +317,14 @@ async def logout(
     await db.commit()
 
 
+@router.get("/auth/verification-status", response_model=PatientProfileOut)
+async def verification_status(
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PatientProfileOut:
+    return await _build_profile_out(db, current_user)
+
+
 @router.post("/auth/verify-email", response_model=PatientProfileOut)
 async def verify_email(
     payload: VerifyEmailRequest,
@@ -280,8 +338,10 @@ async def verify_email(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Account not found.",
         )
-    expected = user.verification_otp or "123456"
-    if payload.otp_code.strip() != expected:
+    if user.is_email_verified:
+        return await _build_profile_out(db, user)
+    expected = user.verification_otp or ""
+    if not expected or payload.otp_code.strip() != expected:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid verification code.",
@@ -297,20 +357,33 @@ async def verify_email(
     )
     await db.commit()
     await db.refresh(user)
+    try:
+        await send_welcome_email(to_email=user.email, full_name=user.full_name)
+    except EmailDeliveryError:
+        pass
     return await _build_profile_out(db, user)
 
 
 @router.post("/auth/resend-verification", response_model=MessageResponse)
 async def resend_verification(
     payload: ForgotPasswordRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> MessageResponse:
     user = await db.scalar(
         select(Profile).where(Profile.email == payload.email.strip().lower())
     )
     if user is not None and not user.is_email_verified:
-        user.verification_otp = "123456"
+        otp = _generate_verification_otp()
+        user.verification_otp = otp
         await db.commit()
+        try:
+            await _send_user_verification(user, request, otp)
+        except EmailDeliveryError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Unable to send verification email right now. Please try again later.",
+            ) from exc
     return MessageResponse(
         message="If an unverified account exists for that email, a verification link has been sent."
     )
@@ -374,6 +447,7 @@ async def forgot_password(
                 reset_link=reset_link,
                 recovery_code=raw_code,
                 app_link=app_link,
+                full_name=user.full_name,
             )
         except EmailDeliveryError as exc:
             raise HTTPException(
@@ -389,6 +463,7 @@ async def forgot_password(
 @router.post("/auth/reset-password", response_model=MessageResponse)
 async def reset_password(
     payload: ResetPasswordRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> MessageResponse:
     user = await db.scalar(
@@ -411,6 +486,16 @@ async def reset_password(
         resource_id=user.id,
     )
     await db.commit()
+    ua = (request.headers.get("user-agent") or "").strip()
+    device_label = ua[:48] if ua else "Healora App (Verified Session)"
+    try:
+        await send_password_changed_email(
+            to_email=user.email,
+            full_name=user.full_name,
+            device_info=device_label,
+        )
+    except EmailDeliveryError:
+        pass
     return MessageResponse(message="Password updated successfully.")
 
 

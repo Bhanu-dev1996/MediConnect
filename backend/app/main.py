@@ -9,7 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.reset_page import render_reset_password_html
+from app.core.deps import record_audit
+from app.core.email_service import EmailDeliveryError, send_welcome_email
+from app.core.reset_page import render_reset_password_html, render_verify_email_html
 from app.db.database import Base, get_db, get_engine, get_session_factory
 from app.db.models import Profile
 from app.db.seed import seed_demo_data
@@ -112,6 +114,49 @@ def create_app() -> FastAPI:
                 token=token,
                 api_prefix=settings.api_v1_prefix,
                 link_status=link_status,
+            )
+        )
+
+    @app.get("/verify-email", response_class=HTMLResponse, tags=["System"])
+    async def verify_email_page(
+        email: str = Query(default=""),
+        code: str = Query(default=""),
+        db: AsyncSession = Depends(get_db),
+    ) -> HTMLResponse:
+        clean_email = email.strip().lower()
+        clean_code = code.strip()
+        is_valid = False
+        if clean_email and clean_code:
+            user = await db.scalar(
+                select(Profile).where(Profile.email == clean_email)
+            )
+            if user is not None:
+                if user.is_email_verified:
+                    is_valid = True
+                elif user.verification_otp and user.verification_otp == clean_code:
+                    user.is_email_verified = True
+                    user.verification_otp = None
+                    await record_audit(
+                        db,
+                        user_id=user.id,
+                        action="auth.verify_email",
+                        resource_type="profile",
+                        resource_id=user.id,
+                    )
+                    await db.commit()
+                    is_valid = True
+                    try:
+                        await send_welcome_email(
+                            to_email=user.email,
+                            full_name=user.full_name,
+                        )
+                    except EmailDeliveryError:
+                        pass
+
+        return HTMLResponse(
+            content=render_verify_email_html(
+                email=email,
+                is_valid=is_valid,
             )
         )
 

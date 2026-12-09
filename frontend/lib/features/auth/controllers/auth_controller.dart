@@ -86,6 +86,16 @@ class AuthController extends AsyncNotifier<Patient?> {
     return ref.read(authRepositoryProvider).resendVerificationEmail(email);
   }
 
+  Future<Patient?> checkEmailVerification({
+    required String email,
+    String? otpCode,
+  }) {
+    return ref.read(authRepositoryProvider).checkEmailVerification(
+          email: email,
+          otpCode: otpCode,
+        );
+  }
+
   Future<Patient> verifyEmail({
     required String email,
     String? otpCode,

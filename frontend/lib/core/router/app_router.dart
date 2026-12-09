@@ -98,6 +98,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           (state.uri.queryParameters['token']?.isNotEmpty ?? false)) {
         return null;
       }
+      if (location == '/verify-email' &&
+          (state.uri.queryParameters['code']?.isNotEmpty ?? false)) {
+        return null;
+      }
 
       if (!onboardingDone) {
         return location == '/onboarding' ? null : '/onboarding';
@@ -133,12 +137,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/verify-email',
         builder: (context, state) => VerifyEmailScreen(
           email: state.uri.queryParameters['email'] ?? '',
+          verificationCode: state.uri.queryParameters['code'],
         ),
       ),
       GoRoute(
         path: '/otp',
         builder: (context, state) => VerifyEmailScreen(
           email: state.uri.queryParameters['email'] ?? '',
+          verificationCode: state.uri.queryParameters['code'],
         ),
       ),
       GoRoute(
