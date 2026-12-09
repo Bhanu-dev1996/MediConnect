@@ -30,7 +30,7 @@ class HealoraEmblem extends StatelessWidget {
 class HealoraBrandHeader extends StatelessWidget {
   const HealoraBrandHeader({
     super.key,
-    this.boxed = false,
+    this.boxed = true,
   });
 
   final bool boxed;
@@ -45,22 +45,23 @@ class HealoraBrandHeader extends StatelessWidget {
       children: [
         if (boxed)
           Container(
-            width: 36,
-            height: 36,
+            width: 32,
+            height: 32,
             decoration: BoxDecoration(
               color: AppColors.primary,
               borderRadius: BorderRadius.circular(10),
             ),
             padding: const EdgeInsets.all(6),
-            child: const HealoraEmblem(size: 24, color: Colors.white),
+            child: const HealoraEmblem(size: 20, color: Colors.white),
           )
         else
           HealoraEmblem(size: 26, color: brandColor),
         const SizedBox(width: 8),
         Text(
-          'healora.',
+          'healora',
           style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
                 letterSpacing: -0.3,
               ),
         ),
