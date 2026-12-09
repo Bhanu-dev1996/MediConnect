@@ -286,19 +286,40 @@ class RemoteAuthRepository implements AuthRepository {
   @override
   Future<void> confirmPasswordReset({
     required String newPassword,
+    String? email,
+    String? recoveryToken,
   }) async {
     final prefs = await _prefs();
-    final email = prefs.getString(_recoveryEmailKey);
-    if (email == null || email.isEmpty) {
+    final targetEmail =
+        (email != null && email.trim().isNotEmpty)
+            ? email.trim()
+            : prefs.getString(_recoveryEmailKey);
+    if (targetEmail == null || targetEmail.isEmpty) {
       throw const AppException(
         'Recovery session expired. Please request a new reset link.',
         type: AppErrorType.unauthorized,
       );
     }
-    throw const AppException(
-      'Password reset confirmation requires the email recovery token sent to your inbox. In this demo environment, please sign in or create a new account.',
-      type: AppErrorType.validation,
-    );
+    final token = recoveryToken?.trim() ?? '';
+    if (token.isEmpty) {
+      throw const AppException(
+        'Please enter the recovery code from your email, or click the link in your email.',
+        type: AppErrorType.validation,
+      );
+    }
+    try {
+      await _client.dio.post<Map<String, dynamic>>(
+        '/auth/reset-password',
+        data: {
+          'email': targetEmail,
+          'recovery_token': token,
+          'new_password': newPassword,
+        },
+      );
+      await prefs.remove(_recoveryEmailKey);
+    } on DioException catch (e) {
+      throw ApiClient.mapDioError(e);
+    }
   }
 
   @override

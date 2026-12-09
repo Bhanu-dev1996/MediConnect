@@ -226,6 +226,8 @@ class MockAuthRepository implements AuthRepository {
   @override
   Future<void> confirmPasswordReset({
     required String newPassword,
+    String? email,
+    String? recoveryToken,
   }) async {
     if (delay > Duration.zero) await Future<void>.delayed(delay);
     if (!_hasRecoverySession) {

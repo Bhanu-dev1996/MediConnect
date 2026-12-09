@@ -94,6 +94,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return null;
       }
 
+      if (location == '/reset-password' &&
+          (state.uri.queryParameters['token']?.isNotEmpty ?? false)) {
+        return null;
+      }
+
       if (!onboardingDone) {
         return location == '/onboarding' ? null : '/onboarding';
       }
@@ -142,7 +147,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/reset-password',
-        builder: (context, state) => const ResetPasswordScreen(),
+        builder: (context, state) => ResetPasswordScreen(
+          email: state.uri.queryParameters['email'],
+          recoveryToken: state.uri.queryParameters['token'],
+        ),
       ),
       GoRoute(
         path: '/reset-success',

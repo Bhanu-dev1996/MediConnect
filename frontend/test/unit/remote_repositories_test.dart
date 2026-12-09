@@ -106,6 +106,15 @@ void main() {
           },
         };
       }
+      if (options.path == '/auth/forgot-password') {
+        return {
+          'message': 'If an account matches this email, password reset instructions have been sent.'
+        };
+      }
+      if (options.path == '/auth/reset-password') {
+        expect(options.data['recovery_token'], 'code-1234');
+        return {'message': 'Password updated successfully.'};
+      }
       if (options.path == '/auth/logout') {
         return null;
       }
@@ -118,6 +127,14 @@ void main() {
       googleSignInFetcher: () async =>
           (idToken: 'mock-google-id-token', accessToken: null),
     );
+    await repo.requestPasswordReset('alex@healora.app');
+    expect(await repo.hasValidRecoverySession(), isTrue);
+    await repo.confirmPasswordReset(
+      newPassword: 'NewPassword123!',
+      recoveryToken: 'code-1234',
+    );
+    expect(await repo.hasValidRecoverySession(), isFalse);
+
     final signedIn =
         await repo.signIn(email: 'alex@healora.app', password: 'Password123!');
     expect(signedIn.id, 'u-1');

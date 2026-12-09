@@ -109,9 +109,13 @@ class AuthController extends AsyncNotifier<Patient?> {
 
   Future<void> confirmPasswordReset({
     required String newPassword,
+    String? email,
+    String? recoveryToken,
   }) {
     return ref.read(authRepositoryProvider).confirmPasswordReset(
           newPassword: newPassword,
+          email: email,
+          recoveryToken: recoveryToken,
         );
   }
 

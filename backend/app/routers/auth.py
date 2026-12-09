@@ -1,13 +1,15 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import secrets
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.deps import get_current_user, record_audit
+from app.core.email_service import EmailDeliveryError, send_password_reset_email
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -314,16 +316,38 @@ async def resend_verification(
     )
 
 
+def _is_valid_recovery_token(stored: str | None, submitted: str) -> bool:
+    if not stored:
+        return False
+    candidate = submitted.strip()
+    if "." in stored:
+        token_part, _, exp_part = stored.rpartition(".")
+        if token_part != candidate:
+            return False
+        try:
+            exp_ts = int(exp_part)
+        except ValueError:
+            return False
+        return int(datetime.now(timezone.utc).timestamp()) <= exp_ts
+    return stored == candidate
+
+
 @router.post("/auth/forgot-password", response_model=MessageResponse)
 async def forgot_password(
     payload: ForgotPasswordRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> MessageResponse:
+    settings = get_settings()
     user = await db.scalar(
         select(Profile).where(Profile.email == payload.email.strip().lower())
     )
     if user is not None:
-        user.recovery_token = secrets.token_hex(6)
+        raw_code = secrets.token_urlsafe(12)
+        exp_ts = int(
+            (datetime.now(timezone.utc) + timedelta(minutes=30)).timestamp()
+        )
+        user.recovery_token = f"{raw_code}.{exp_ts}"
         await record_audit(
             db,
             user_id=user.id,
@@ -332,6 +356,31 @@ async def forgot_password(
             resource_id=user.id,
         )
         await db.commit()
+
+        base_url = (
+            settings.public_base_url.strip() or str(request.base_url)
+        ).rstrip("/")
+        reset_link = (
+            f"{base_url}/reset-password"
+            f"?email={quote(user.email)}&token={quote(raw_code)}"
+        )
+        app_link = (
+            f"healora://reset-password"
+            f"?email={quote(user.email)}&token={quote(raw_code)}"
+        )
+        try:
+            await send_password_reset_email(
+                to_email=user.email,
+                reset_link=reset_link,
+                recovery_code=raw_code,
+                app_link=app_link,
+            )
+        except EmailDeliveryError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Unable to send reset email right now. Please try again later.",
+            ) from exc
+
     return MessageResponse(
         message="If an account matches this email, password reset instructions have been sent."
     )
@@ -345,10 +394,8 @@ async def reset_password(
     user = await db.scalar(
         select(Profile).where(Profile.email == payload.email.strip().lower())
     )
-    if (
-        user is None
-        or not user.recovery_token
-        or payload.recovery_token.strip() != user.recovery_token
+    if user is None or not _is_valid_recovery_token(
+        user.recovery_token, payload.recovery_token
     ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

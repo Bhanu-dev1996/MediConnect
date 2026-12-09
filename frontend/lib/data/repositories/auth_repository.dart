@@ -35,6 +35,8 @@ abstract class AuthRepository {
   Future<bool> hasValidRecoverySession();
   Future<void> confirmPasswordReset({
     required String newPassword,
+    String? email,
+    String? recoveryToken,
   });
 
   Future<Patient> updateProfile({

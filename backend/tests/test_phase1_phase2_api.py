@@ -281,3 +281,65 @@ def test_google_sign_in_creates_and_authenticates_user(
     second = client.post("/api/v1/auth/google", json={"access_token": "fake-access"})
     assert second.status_code == 200
     assert second.json()["patient"]["id"] == first_body["patient"]["id"]
+
+
+def test_forgot_password_sends_reset_link_and_resets_password(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.routers import auth as auth_router
+
+    email = "reset.user@healora.demo"
+    _register_and_auth_headers(client, email, password="OldPassword1!")
+
+    captured: dict[str, str] = {}
+
+    async def fake_send_reset_email(
+        *, to_email: str, reset_link: str, recovery_code: str, app_link: str
+    ) -> bool:
+        captured["to_email"] = to_email
+        captured["reset_link"] = reset_link
+        captured["recovery_code"] = recovery_code
+        captured["app_link"] = app_link
+        return True
+
+    monkeypatch.setattr(auth_router, "send_password_reset_email", fake_send_reset_email)
+
+    forgot = client.post("/api/v1/auth/forgot-password", json={"email": email})
+    assert forgot.status_code == 200
+    assert captured["to_email"] == email
+    assert "/reset-password?" in captured["reset_link"]
+    assert captured["app_link"].startswith("healora://reset-password?")
+
+    page = client.get(
+        f"/reset-password?email={email}&token={captured['recovery_code']}"
+    )
+    assert page.status_code == 200
+    assert "Update Password" in page.text
+
+    reset_res = client.post(
+        "/api/v1/auth/reset-password",
+        json={
+            "email": email,
+            "recovery_token": captured["recovery_code"],
+            "new_password": "NewPassword2!",
+        },
+    )
+    assert reset_res.status_code == 200
+
+    # Token is single-use
+    reuse = client.post(
+        "/api/v1/auth/reset-password",
+        json={
+            "email": email,
+            "recovery_token": captured["recovery_code"],
+            "new_password": "NewPassword3!",
+        },
+    )
+    assert reuse.status_code == 400
+
+    # User can log in with new password
+    login_res = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "NewPassword2!", "remember_me": True},
+    )
+    assert login_res.status_code == 200

@@ -611,8 +611,10 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
               SnackBar(
                 content: const Text('Opening your email inbox (simulated)...'),
                 action: SnackBarAction(
-                  label: 'Open Recovery Link',
-                  onPressed: () => context.push('/reset-password'),
+                  label: 'Enter Reset Code',
+                  onPressed: () => context.push(
+                    '/reset-password?email=${Uri.encodeComponent(displayEmail)}',
+                  ),
                 ),
               ),
             );
@@ -686,10 +688,12 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         ),
         TextButton.icon(
           key: const Key('openRecoveryLinkButton'),
-          onPressed: () => context.push('/reset-password'),
+          onPressed: () => context.push(
+            '/reset-password?email=${Uri.encodeComponent(displayEmail)}',
+          ),
           icon: Icon(LucideIcons.keyRound, size: 14, color: primaryColor),
           label: Text(
-            'Open Recovery Link (Demo)',
+            'Enter Recovery Code Manually',
             style: textTheme.bodySmall?.copyWith(
               color: primaryColor,
               fontWeight: FontWeight.w600,

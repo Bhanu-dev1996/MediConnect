@@ -20,6 +20,18 @@ class Settings(BaseSettings):
     cors_origins: str = "*"
     google_client_id: str = ""
 
+    # Public backend URL used inside password-reset email links
+    public_base_url: str = "https://mediconnect-e922.onrender.com"
+
+    # Optional real email transport (Gmail/SMTP, Resend, or Brevo)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    resend_api_key: str = ""
+    brevo_api_key: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         if self.cors_origins.strip() == "*":

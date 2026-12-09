@@ -19,9 +19,13 @@ class ResetPasswordScreen extends ConsumerStatefulWidget {
   const ResetPasswordScreen({
     super.key,
     this.isInvalidLink = false,
+    this.email,
+    this.recoveryToken,
   });
 
   final bool isInvalidLink;
+  final String? email;
+  final String? recoveryToken;
 
   @override
   ConsumerState<ResetPasswordScreen> createState() =>
@@ -30,6 +34,7 @@ class ResetPasswordScreen extends ConsumerStatefulWidget {
 
 class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _tokenController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
 
@@ -40,15 +45,25 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   bool _isSubmitting = false;
   String? _errorMessage;
 
+  bool get _hasPresetToken =>
+      widget.recoveryToken != null && widget.recoveryToken!.trim().isNotEmpty;
+
   @override
   void initState() {
     super.initState();
+    if (_hasPresetToken) {
+      _tokenController.text = widget.recoveryToken!.trim();
+    }
     _checkSession();
   }
 
   Future<void> _checkSession() async {
     if (widget.isInvalidLink) {
       if (mounted) setState(() => _linkState = _RecoveryLinkState.invalid);
+      return;
+    }
+    if (_hasPresetToken) {
+      if (mounted) setState(() => _linkState = _RecoveryLinkState.valid);
       return;
     }
     final valid = await ref
@@ -64,6 +79,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
 
   @override
   void dispose() {
+    _tokenController.dispose();
     _passwordController.dispose();
     _confirmController.dispose();
     super.dispose();
@@ -94,6 +110,10 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     try {
       await ref.read(authControllerProvider.notifier).confirmPasswordReset(
             newPassword: _passwordController.text,
+            email: widget.email,
+            recoveryToken: _tokenController.text.trim().isEmpty
+                ? null
+                : _tokenController.text.trim(),
           );
       if (mounted) context.go('/reset-success');
     } on AppException catch (e) {
@@ -485,6 +505,29 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
             ),
           ),
           const SizedBox(height: 22),
+          if (!_hasPresetToken) ...[
+            Text(
+              'Recovery code from email',
+              style: textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              key: const Key('recoveryCodeField'),
+              controller: _tokenController,
+              enabled: !_isSubmitting,
+              textInputAction: TextInputAction.next,
+              onChanged: (_) => setState(() {
+                if (_errorMessage != null) _errorMessage = null;
+              }),
+              decoration: const InputDecoration(
+                hintText: 'Paste recovery code (if not clicking email link)',
+                prefixIcon: Icon(LucideIcons.keyRound, size: 19),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           Text(
             'New password',
             style: textTheme.labelLarge?.copyWith(
