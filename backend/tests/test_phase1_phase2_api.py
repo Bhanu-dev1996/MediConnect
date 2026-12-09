@@ -314,7 +314,12 @@ def test_forgot_password_sends_reset_link_and_resets_password(
         f"/reset-password?email={email}&token={captured['recovery_code']}"
     )
     assert page.status_code == 200
-    assert "Update Password" in page.text
+    assert "Create a" in page.text
+    assert "Reset Password" in page.text
+
+    invalid_page = client.get(f"/reset-password?email={email}&token=wrong-token")
+    assert invalid_page.status_code == 200
+    assert "Invalid reset link" in invalid_page.text
 
     reset_res = client.post(
         "/api/v1/auth/reset-password",
