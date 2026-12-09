@@ -30,10 +30,11 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
   DateTime? _dateOfBirth;
   String _gender = 'Prefer not to say';
   String _bloodGroup = 'O+';
-  String _dialCode = '+1';
   Uint8List? _pendingAvatarBytes;
   bool _isUploadingPhoto = false;
   bool _isSubmitting = false;
+
+  static const _indiaDialCode = '+91';
 
   static const _genderOptions = [
     'Female',
