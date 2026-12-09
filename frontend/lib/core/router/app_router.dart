@@ -31,6 +31,8 @@ import 'package:mediconnect/features/medications/presentation/medications_screen
 import 'package:mediconnect/features/notifications/presentation/notifications_screen.dart';
 import 'package:mediconnect/features/payments/presentation/payments_screen.dart';
 import 'package:mediconnect/features/prescriptions/presentation/prescriptions_screen.dart';
+import 'package:mediconnect/features/profile/presentation/edit_profile_screen.dart';
+import 'package:mediconnect/features/profile/presentation/personal_details_screen.dart';
 import 'package:mediconnect/features/profile/presentation/profile_screen.dart';
 import 'package:mediconnect/features/quick_actions/presentation/quick_actions_screen.dart';
 import 'package:mediconnect/features/records/presentation/record_detail_screen.dart';
@@ -283,6 +285,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/profile',
                 builder: (context, state) => const ProfileScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'personal-details',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const PersonalDetailsScreen(),
+                  ),
+                  GoRoute(
+                    path: 'edit',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const EditProfileScreen(),
+                  ),
+                ],
               ),
             ],
           ),

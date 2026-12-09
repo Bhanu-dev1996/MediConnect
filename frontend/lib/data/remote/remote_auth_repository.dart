@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/network/api_client.dart';
@@ -13,7 +14,8 @@ typedef GoogleSignInFetcher = Future<GoogleTokenPair> Function();
 
 const String _googleWebClientId = String.fromEnvironment(
   'GOOGLE_WEB_CLIENT_ID',
-  defaultValue: '',
+  defaultValue:
+      '199265157859-229ssjb9670ehtvevv38h10m9j1g25rs.apps.googleusercontent.com',
 );
 
 class RemoteAuthRepository implements AuthRepository {
@@ -111,10 +113,15 @@ class RemoteAuthRepository implements AuthRepository {
   }
 
   Future<GoogleTokenPair> _defaultGoogleSignIn() async {
-    _googleInitFuture ??= GoogleSignIn.instance.initialize(
-      serverClientId: _googleWebClientId.isEmpty ? null : _googleWebClientId,
-    );
-    await _googleInitFuture;
+    try {
+      _googleInitFuture ??= GoogleSignIn.instance.initialize(
+        serverClientId: _googleWebClientId.isEmpty ? null : _googleWebClientId,
+      );
+      await _googleInitFuture;
+    } catch (_) {
+      _googleInitFuture = null;
+      rethrow;
+    }
     final account = await GoogleSignIn.instance.authenticate();
     final idToken = account.authentication.idToken;
     String? accessToken;
@@ -173,6 +180,11 @@ class RemoteAuthRepository implements AuthRepository {
       }
       throw AppException(
         e.description ?? 'Google sign-in failed. Please try again.',
+        type: AppErrorType.unauthorized,
+      );
+    } on PlatformException catch (e) {
+      throw AppException(
+        e.message ?? 'Google sign-in error (${e.code}). Please try again.',
         type: AppErrorType.unauthorized,
       );
     } on DioException catch (e) {

@@ -242,7 +242,7 @@ void main() {
       (
         'ProfileScreen',
         const ProfileScreen(),
-        find.text('Sign Out'),
+        find.byKey(const Key('profileLogOutButton')),
         true,
       ),
       (

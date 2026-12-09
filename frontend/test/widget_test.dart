@@ -134,6 +134,6 @@ void main() {
 
     await tester.tap(find.descendant(of: bottomNav, matching: find.text('Profile')));
     await tester.pumpAndSettle();
-    expect(find.text('Profile & Settings'), findsOneWidget);
+    expect(find.text('My Profile'), findsOneWidget);
   });
 }

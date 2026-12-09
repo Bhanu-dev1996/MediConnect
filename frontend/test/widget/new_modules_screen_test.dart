@@ -119,6 +119,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const Key('profileHealthProfileTile')));
+    await tester.pumpAndSettle();
+
     expect(find.text('Jordan Morgan'), findsOneWidget);
     await tester.tap(find.byKey(const Key('addFamilyMemberButton')));
     await tester.pumpAndSettle();
@@ -130,14 +133,19 @@ void main() {
 
     expect(find.text('Liam Morgan'), findsOneWidget);
 
-    final darkSwitch = find.byKey(const Key('darkModeSwitch'));
+    Navigator.of(tester.element(find.text('Liam Morgan'))).pop();
+    await tester.pumpAndSettle();
+
+    final appearanceTile = find.byKey(const Key('profileAppearanceTile'));
     await tester.scrollUntilVisible(
-      darkSwitch,
+      appearanceTile,
       200,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    await tester.tap(darkSwitch);
+    await tester.tap(appearanceTile);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('darkModeOptionTile')));
     await tester.pumpAndSettle();
     expect(container.read(themeModeProvider), ThemeMode.dark);
   });
