@@ -136,46 +136,6 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
     );
   }
 
-  Future<void> _openGenderSheet() async {
-    final chosen = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetCtx) {
-        final primaryColor = Theme.of(sheetCtx).colorScheme.primary;
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Select gender',
-                  style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
-                const SizedBox(height: 8),
-                for (final option in _genderOptions)
-                  ListTile(
-                    title: Text(option),
-                    trailing: _gender == option
-                        ? Icon(Icons.check_rounded, color: primaryColor)
-                        : null,
-                    onTap: () => Navigator.of(sheetCtx).pop(option),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    if (chosen != null && mounted) {
-      setState(() => _gender = chosen);
-    }
-  }
-
   Future<void> _save({bool skip = false}) async {
     if (!skip && !(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _isSubmitting = true);
@@ -427,18 +387,27 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    InkWell(
+                    DropdownButtonFormField<String>(
                       key: const Key('completeProfileGenderField'),
-                      onTap: _openGenderSheet,
-                      borderRadius: BorderRadius.circular(12),
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'Gender (optional)',
-                          prefixIcon: Icon(LucideIcons.users, size: 19),
-                          suffixIcon: Icon(Icons.keyboard_arrow_down_rounded),
-                        ),
-                        child: Text(_gender),
+                      initialValue: _gender,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Gender (optional)',
+                        prefixIcon: Icon(LucideIcons.users, size: 19),
                       ),
+                      items: _genderOptions
+                          .map(
+                            (option) => DropdownMenuItem<String>(
+                              value: option,
+                              child: Text(option),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setState(() => _gender = value);
+                        }
+                      },
                     ),
                     const SizedBox(height: 12),
                     Row(

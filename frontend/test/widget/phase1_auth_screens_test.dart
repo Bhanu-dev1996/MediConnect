@@ -310,8 +310,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('completeProfileGenderField')));
     await tester.pumpAndSettle();
-    expect(find.text('Select gender'), findsOneWidget);
-    await tester.tap(find.text('Female'));
+    expect(find.text('Select gender'), findsNothing);
+    await tester.tap(find.text('Female').last);
     await tester.pumpAndSettle();
     expect(find.text('Female'), findsOneWidget);
 
