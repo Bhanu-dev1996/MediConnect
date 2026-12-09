@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/network/api_client.dart';
 import 'package:mediconnect/core/storage/token_storage.dart';
@@ -7,21 +8,33 @@ import 'package:mediconnect/data/repositories/auth_repository.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+typedef GoogleTokenPair = ({String? idToken, String? accessToken});
+typedef GoogleSignInFetcher = Future<GoogleTokenPair> Function();
+
+const String _googleWebClientId = String.fromEnvironment(
+  'GOOGLE_WEB_CLIENT_ID',
+  defaultValue: '',
+);
+
 class RemoteAuthRepository implements AuthRepository {
   RemoteAuthRepository(
     this._client, {
     required TokenStorage tokenStorage,
     SharedPreferences? preferences,
+    GoogleSignInFetcher? googleSignInFetcher,
   })  : _tokenStorage = tokenStorage,
-        _preferences = preferences;
+        _preferences = preferences,
+        _googleSignInFetcher = googleSignInFetcher;
 
   static const String _rememberKey = 'mediconnect_remember_session';
   static const String _onboardingKey = 'mediconnect_onboarding_completed';
   static const String _recoveryEmailKey = 'mediconnect_recovery_email';
+  static Future<void>? _googleInitFuture;
 
   final ApiClient _client;
   final TokenStorage _tokenStorage;
   final SharedPreferences? _preferences;
+  final GoogleSignInFetcher? _googleSignInFetcher;
 
   Future<SharedPreferences> _prefs() async =>
       _preferences ?? await SharedPreferences.getInstance();
@@ -97,12 +110,74 @@ class RemoteAuthRepository implements AuthRepository {
     }
   }
 
+  Future<GoogleTokenPair> _defaultGoogleSignIn() async {
+    _googleInitFuture ??= GoogleSignIn.instance.initialize(
+      serverClientId: _googleWebClientId.isEmpty ? null : _googleWebClientId,
+    );
+    await _googleInitFuture;
+    final account = await GoogleSignIn.instance.authenticate();
+    final idToken = account.authentication.idToken;
+    String? accessToken;
+    if (idToken == null || idToken.isEmpty) {
+      final authz = await account.authorizationClient.authorizationForScopes(
+        const <String>['email', 'profile'],
+      );
+      accessToken = authz?.accessToken;
+    }
+    return (idToken: idToken, accessToken: accessToken);
+  }
+
   @override
   Future<Patient> signInWithGoogle() async {
-    throw const AppException(
-      'Google OAuth is not configured on this standalone APK build. Please use Email & Password or Demo Sign-In.',
-      type: AppErrorType.unauthorized,
-    );
+    try {
+      final fetcher = _googleSignInFetcher ?? _defaultGoogleSignIn;
+      final tokens = await fetcher();
+      final hasIdToken = tokens.idToken != null && tokens.idToken!.isNotEmpty;
+      final hasAccessToken =
+          tokens.accessToken != null && tokens.accessToken!.isNotEmpty;
+      if (!hasIdToken && !hasAccessToken) {
+        throw const AppException(
+          'Google Sign-In did not return a valid credential token.',
+          type: AppErrorType.unauthorized,
+        );
+      }
+
+      final response = await _client.dio.post<Map<String, dynamic>>(
+        '/auth/google',
+        data: {
+          if (hasIdToken) 'id_token': tokens.idToken,
+          if (hasAccessToken) 'access_token': tokens.accessToken,
+        },
+      );
+      final body = response.data!;
+      final token = body['access_token'] as String;
+      await _tokenStorage.saveAccessToken(token);
+      final prefs = await _prefs();
+      await prefs.setBool(_rememberKey, true);
+      await prefs.setBool(_onboardingKey, true);
+      return patientFromJson(body['patient'] as Map<String, dynamic>);
+    } on AppException {
+      rethrow;
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) {
+        throw const AppException(
+          'Google sign-in was canceled.',
+          type: AppErrorType.unauthorized,
+        );
+      }
+      if (e.code == GoogleSignInExceptionCode.clientConfigurationError) {
+        throw const AppException(
+          'Google Sign-In needs a Web Client ID and Android SHA-1 configured in Google Cloud Console.',
+          type: AppErrorType.validation,
+        );
+      }
+      throw AppException(
+        e.description ?? 'Google sign-in failed. Please try again.',
+        type: AppErrorType.unauthorized,
+      );
+    } on DioException catch (e) {
+      throw ApiClient.mapDioError(e);
+    }
   }
 
   @override
@@ -297,6 +372,11 @@ class RemoteAuthRepository implements AuthRepository {
     } catch (_) {
       // Ignore network/expired-token errors when clearing local session.
     } finally {
+      if (_googleInitFuture != null) {
+        try {
+          await GoogleSignIn.instance.signOut();
+        } catch (_) {}
+      }
       await _tokenStorage.clearTokens();
     }
   }

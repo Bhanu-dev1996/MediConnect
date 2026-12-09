@@ -42,6 +42,19 @@ class ResetPasswordRequest(BaseModel):
     new_password: str = Field(min_length=8, max_length=72)
 
 
+class GoogleAuthRequest(BaseModel):
+    id_token: str | None = None
+    access_token: str | None = None
+
+    @model_validator(mode="after")
+    def require_token(self) -> "GoogleAuthRequest":
+        has_id = bool(self.id_token and self.id_token.strip())
+        has_access = bool(self.access_token and self.access_token.strip())
+        if not has_id and not has_access:
+            raise ValueError("Either id_token or access_token is required.")
+        return self
+
+
 class CompleteProfileRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=80)
     phone: str = Field(default="", max_length=32)

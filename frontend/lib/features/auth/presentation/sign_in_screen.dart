@@ -70,6 +70,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     });
     try {
       await ref.read(authControllerProvider.notifier).signInWithGoogle();
+    } on AppException catch (e) {
+      if (mounted) {
+        setState(() => _errorMessage = e.message);
+      }
     } catch (_) {
       if (mounted) {
         setState(

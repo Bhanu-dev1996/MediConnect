@@ -244,3 +244,40 @@ def test_phase2_notifications_health_and_articles_with_user_isolation(client: Te
     bm_del = client.delete("/api/v1/articles/art-002/bookmark", headers=demo_headers)
     assert bm_del.status_code == 200
     assert bm_del.json()["is_bookmarked"] is False
+
+
+def test_google_sign_in_creates_and_authenticates_user(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.routers import auth as auth_router
+
+    bad_req = client.post("/api/v1/auth/google", json={})
+    assert bad_req.status_code == 422
+
+    async def fake_verify(_payload):
+        return {
+            "email": "google.patient@healora.demo",
+            "email_verified": "true",
+            "name": "Google Patient",
+            "picture": "https://example.com/avatar.png",
+        }
+
+    monkeypatch.setattr(auth_router, "_verify_google_tokens", fake_verify)
+
+    first = client.post("/api/v1/auth/google", json={"id_token": "fake-id-token"})
+    assert first.status_code == 200, first.text
+    first_body = first.json()
+    assert first_body["patient"]["email"] == "google.patient@healora.demo"
+    assert first_body["patient"]["full_name"] == "Google Patient"
+    assert first_body["patient"]["is_email_verified"] is True
+    assert first_body["patient"]["is_profile_completed"] is False
+
+    token = first_body["access_token"]
+    me = client.get("/api/v1/profile/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["avatar_url"] == "https://example.com/avatar.png"
+
+    # Subsequent sign-in reuses the same profile
+    second = client.post("/api/v1/auth/google", json={"access_token": "fake-access"})
+    assert second.status_code == 200
+    assert second.json()["patient"]["id"] == first_body["patient"]["id"]

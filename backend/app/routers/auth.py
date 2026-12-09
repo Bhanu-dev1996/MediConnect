@@ -2,9 +2,11 @@ from datetime import timedelta
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, status
+import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.deps import get_current_user, record_audit
 from app.core.security import (
     create_access_token,
@@ -21,6 +23,7 @@ from app.schemas.models import (
     FamilyMemberCreate,
     FamilyMemberOut,
     ForgotPasswordRequest,
+    GoogleAuthRequest,
     LoginRequest,
     MessageResponse,
     PatientProfileOut,
@@ -143,6 +146,105 @@ async def demo_login(db: AsyncSession = Depends(get_db)) -> AuthTokenResponse:
         )
     return AuthTokenResponse(
         access_token=create_access_token(user.id, user.email),
+        refresh_token=create_refresh_token(user.id, user.email),
+        patient=await _build_profile_out(db, user),
+    )
+
+
+async def _verify_google_tokens(payload: GoogleAuthRequest) -> dict[str, object]:
+    """Validate a Google ID token or access token via Google OAuth endpoints."""
+    settings = get_settings()
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            if payload.id_token and payload.id_token.strip():
+                resp = await client.get(
+                    "https://oauth2.googleapis.com/tokeninfo",
+                    params={"id_token": payload.id_token.strip()},
+                )
+            else:
+                resp = await client.get(
+                    "https://www.googleapis.com/oauth2/v3/userinfo",
+                    headers={
+                        "Authorization": f"Bearer {(payload.access_token or '').strip()}"
+                    },
+                )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to verify Google credentials right now.",
+        ) from exc
+
+    if resp.status_code != 200:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired Google sign-in token.",
+        )
+
+    info: dict[str, object] = resp.json()
+    aud = str(info.get("aud") or "")
+    allowed_clients = settings.google_client_id_list
+    if allowed_clients and aud and aud not in allowed_clients:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google token audience does not match this application.",
+        )
+
+    verified = info.get("email_verified")
+    is_verified = verified is True or str(verified).lower() == "true"
+    email = str(info.get("email") or "").strip().lower()
+    if not email or not is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google account email must be verified.",
+        )
+    return info
+
+
+@router.post("/auth/google", response_model=AuthTokenResponse)
+async def google_sign_in(
+    payload: GoogleAuthRequest,
+    db: AsyncSession = Depends(get_db),
+) -> AuthTokenResponse:
+    info = await _verify_google_tokens(payload)
+    email = str(info["email"]).strip().lower()
+    display_name = str(info.get("name") or "").strip()
+    if len(display_name) < 2:
+        display_name = email.split("@", 1)[0][:80]
+    picture = info.get("picture")
+    avatar_url = str(picture) if isinstance(picture, str) and picture else None
+
+    user = await db.scalar(select(Profile).where(Profile.email == email))
+    if user is None:
+        user = Profile(
+            full_name=display_name[:80],
+            email=email,
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            phone="",
+            avatar_url=avatar_url,
+            is_email_verified=True,
+            is_profile_completed=False,
+        )
+        db.add(user)
+        await db.flush()
+        db.add(UserPreference(user_id=user.id))
+        action = "auth.google_register"
+    else:
+        user.is_email_verified = True
+        if avatar_url and not user.avatar_url:
+            user.avatar_url = avatar_url
+        action = "auth.google_login"
+
+    await record_audit(
+        db,
+        user_id=user.id,
+        action=action,
+        resource_type="profile",
+        resource_id=user.id,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return AuthTokenResponse(
+        access_token=create_access_token(user.id, user.email, expires_delta=timedelta(days=7)),
         refresh_token=create_refresh_token(user.id, user.email),
         patient=await _build_profile_out(db, user),
     )

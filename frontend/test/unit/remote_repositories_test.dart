@@ -95,17 +95,37 @@ void main() {
           'is_profile_completed': true,
         };
       }
+      if (options.path == '/auth/google') {
+        return {
+          'access_token': 'jwt-google-1',
+          'refresh_token': 'ref-g-1',
+          'patient': {
+            ...patientPayload,
+            'email': 'google.user@healora.app',
+            'full_name': 'Google User',
+          },
+        };
+      }
       if (options.path == '/auth/logout') {
         return null;
       }
       return {};
     });
 
-    final repo = RemoteAuthRepository(client, tokenStorage: storage);
+    final repo = RemoteAuthRepository(
+      client,
+      tokenStorage: storage,
+      googleSignInFetcher: () async =>
+          (idToken: 'mock-google-id-token', accessToken: null),
+    );
     final signedIn =
         await repo.signIn(email: 'alex@healora.app', password: 'Password123!');
     expect(signedIn.id, 'u-1');
     expect(await storage.readAccessToken(), 'jwt-live-1');
+
+    final googleUser = await repo.signInWithGoogle();
+    expect(googleUser.email, 'google.user@healora.app');
+    expect(await storage.readAccessToken(), 'jwt-google-1');
 
     final restored = await repo.restoreSession();
     expect(restored?.email, 'alex@healora.app');

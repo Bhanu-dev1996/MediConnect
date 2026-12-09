@@ -91,6 +91,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     });
     try {
       await ref.read(authControllerProvider.notifier).signInWithGoogle();
+    } on AppException catch (e) {
+      if (mounted) {
+        setState(() => _errorMessage = e.message);
+      }
     } catch (_) {
       if (mounted) {
         setState(
