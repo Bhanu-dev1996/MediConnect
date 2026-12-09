@@ -18,7 +18,7 @@ def render_reset_password_html(
     safe_email = escape(clean_email)
 
     header_bar = """
-      <div class="topbar">
+      <div class="topbar" id="topBar">
         <a class="back-btn" href="healora://login" aria-label="Open Healora App">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
         </a>
@@ -171,22 +171,51 @@ def render_reset_password_html(
           </div>
 
           <div id="successScreen" style="display:none;">
-            <div class="hero">
-              <div class="hero-circle"></div>
-              <div class="hero-card" style="color:#16A34A;">
-                <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+            <div class="brand-center">
+              <div class="brand-wrap">
+                <div class="brand-badge">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></svg>
+                </div>
+                <span class="brand-name">healora.</span>
               </div>
             </div>
-            <div class="center-text">
-              <div class="eyebrow" style="color:#16A34A;">ALL SET</div>
-              <h1 class="h1">Password <span>reset!</span></h1>
-              <p class="sub">Your password has been updated. Return to the Healora app and log in with your new password.</p>
+
+            <div class="success-hero">
+              <div class="success-outer"></div>
+              <div class="success-inner"></div>
+              <div class="success-shield">
+                <svg width="74" height="74" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3Z"/></svg>
+                <svg class="shield-check" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+              </div>
+              <div class="success-check-badge">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+              </div>
+              <div class="success-lock-badge">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16" r="1"/></svg>
+              </div>
+              <span class="dot-tl"></span>
+              <span class="dot-bl"></span>
             </div>
-            <a class="cta" href="healora://login">
-              Back to Login in Healora App
+
+            <div class="center-text">
+              <div class="eyebrow">ALL SET!</div>
+              <h1 class="h1">Password reset<br /><span>successful!</span></h1>
+              <p class="sub">Your password has been successfully updated. You can now log in to your Healora account using your new password.</p>
+            </div>
+
+            <div class="info-card" style="margin-top:20px;">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#0F8B8D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+              <div>
+                <div class="info-title">Password updated</div>
+                <div class="info-body">Your new password is ready to use. Keep it private to help protect your account.</div>
+              </div>
+            </div>
+
+            <a class="cta" href="healora://login" style="margin-top:24px;">
+              Back to Login
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
             </a>
-            <div class="footer-label">Account &amp; Security Settings</div>
+            <div class="footer-label">Log in with your new password to continue your health journey.</div>
           </div>
 
           <script>
@@ -311,6 +340,8 @@ def render_reset_password_html(
                   throw new Error(msg);
                 }}
                 formScreen.style.display = 'none';
+                const tb = document.getElementById('topBar');
+                if (tb) tb.style.display = 'none';
                 successScreen.style.display = 'block';
               }} catch (err) {{
                 serverErrText.textContent = err.message || 'Unable to reset your password. Please try again.';
@@ -403,6 +434,16 @@ def render_reset_password_html(
     .info-title {{ font-size:12.5px; font-weight:700; margin-bottom:3px; }}
     .info-body {{ font-size:12px; color:var(--sub); line-height:1.4; }}
     .footer-label {{ text-align:center; font-size:12px; color:var(--sub); margin-top:26px; }}
+    .brand-center {{ display:flex; justify-content:center; padding:8px 0 30px; }}
+    .success-hero {{ width:152px; height:152px; margin:0 auto 28px; position:relative; display:flex; align-items:center; justify-content:center; }}
+    .success-outer {{ width:140px; height:140px; border-radius:50%; background:var(--primary-tint); opacity:.65; position:absolute; }}
+    .success-inner {{ width:108px; height:108px; border-radius:50%; background:var(--primary-tint); position:absolute; }}
+    .success-shield {{ position:relative; width:74px; height:74px; color:var(--primary); display:flex; align-items:center; justify-content:center; }}
+    .shield-check {{ position:absolute; }}
+    .success-check-badge {{ position:absolute; top:12px; right:14px; width:24px; height:24px; border-radius:50%; background:#16A34A; display:flex; align-items:center; justify-content:center; }}
+    .success-lock-badge {{ position:absolute; bottom:14px; right:16px; width:26px; height:26px; border-radius:50%; background:var(--surface); border:1px solid var(--border); color:var(--primary); box-shadow:0 4px 10px rgba(0,0,0,.08); display:flex; align-items:center; justify-content:center; }}
+    .dot-tl {{ position:absolute; top:18px; left:20px; width:7px; height:7px; border-radius:50%; background:var(--primary); opacity:.45; }}
+    .dot-bl {{ position:absolute; bottom:22px; left:16px; width:6px; height:6px; border-radius:50%; background:#16A34A; opacity:.55; }}
   </style>
 </head>
 <body>

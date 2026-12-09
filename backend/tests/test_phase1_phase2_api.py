@@ -316,6 +316,8 @@ def test_forgot_password_sends_reset_link_and_resets_password(
     assert page.status_code == 200
     assert "Create a" in page.text
     assert "Reset Password" in page.text
+    assert "Password updated" in page.text
+    assert "successful!" in page.text
 
     invalid_page = client.get(f"/reset-password?email={email}&token=wrong-token")
     assert invalid_page.status_code == 200
