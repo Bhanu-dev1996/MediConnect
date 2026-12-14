@@ -46,6 +46,16 @@ def test_healthcheck_and_auth_guard(client: TestClient):
     assert unauth.status_code == 401
     assert unauth.json()["error"]["code"] == "http_401"
 
+    cors = client.options(
+        "/api/v1/auth/login",
+        headers={
+            "Origin": "http://localhost:54321",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert cors.status_code == 200
+    assert cors.headers.get("access-control-allow-origin") == "http://localhost:54321"
+
 
 def test_phase1_auth_verify_complete_profile_recovery_and_family(client: TestClient):
     email = "jane.doe@healora.demo"
