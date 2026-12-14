@@ -43,6 +43,27 @@ abstract class AuthRepository {
     String? recoveryToken,
   });
 
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  });
+
+  Future<void> requestEmailChange({
+    required String newEmail,
+    String? currentPassword,
+  });
+
+  Future<Patient> confirmEmailChange({
+    required String newEmail,
+    required String otpCode,
+  });
+
+  Future<void> deleteAccount({
+    String? currentPassword,
+    String? reason,
+    String? feedback,
+  });
+
   Future<Patient> updateProfile({
     required String fullName,
     required String phone,

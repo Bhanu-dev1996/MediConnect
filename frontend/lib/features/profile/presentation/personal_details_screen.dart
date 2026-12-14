@@ -10,6 +10,8 @@ import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/widgets/patient_avatar.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
+import 'package:mediconnect/features/profile/presentation/change_email_screen.dart';
+import 'package:mediconnect/features/profile/presentation/profile_photo_flow.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class PersonalDetailsScreen extends ConsumerStatefulWidget {
@@ -243,29 +245,17 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
     }
   }
 
-  void _showChangeEmailInfo(Patient patient) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Registered Email'),
-        content: Text(
-          'Your account is linked to ${patient.email}. To protect your medical records, please contact Healora Support to verify and migrate to a new primary email address.',
+  Future<void> _showChangeEmailInfo(Patient patient) async {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      await router.push('/profile/settings/change-email');
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const ChangeEmailScreen(),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              context.push('/support');
-            },
-            child: const Text('Contact Support'),
-          ),
-        ],
-      ),
-    );
+      );
+    }
   }
 
   @override
@@ -398,19 +388,17 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
             style: TextButton.styleFrom(
               backgroundColor: isDark
                   ? const Color(0xFF0E3E3A)
-                  : AppColors.primaryContainer,
+                  : const Color(0xFFD6F5EE),
               foregroundColor: primaryColor,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(10),
               ),
             ),
             onPressed: () => _showChangeEmailInfo(patient),
             child: const Text(
               'Change Email',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
             ),
           ),
         ),
@@ -430,33 +418,26 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
       ],
     );
 
-    final accountInfoCard = _DetailSectionCard(
+    final accountInfoCard = _AccountInfoCard(
       surfaceColor: surfaceColor,
       borderColor: borderColor,
-      rows: [
-        const _DetailRowData(
-          icon: LucideIcons.badgeCheck,
-          label: 'Account Type',
-          value: 'Patient',
-        ),
-        const _DetailRowData(
-          icon: LucideIcons.calendarDays,
-          label: 'Member Since',
-          value: 'December 2026',
-        ),
-        _DetailRowData(
-          icon: LucideIcons.keyRound,
-          label: 'Sign-in Method',
-          value: patient.avatarUrl != null &&
+      items: [
+        ('Account Type', 'Patient', false, false),
+        ('Member Since', 'December 2026', false, false),
+        (
+          'Sign-in Method',
+          patient.avatarUrl != null &&
                   patient.avatarUrl!.contains('googleusercontent')
               ? 'Google'
               : 'Email',
+          false,
+          false,
         ),
-        _DetailRowData(
-          icon: LucideIcons.shieldCheck,
-          label: 'Email Status',
-          value: patient.isEmailVerified ? 'Verified' : 'Unverified',
-          subStatusSuccess: patient.isEmailVerified,
+        (
+          'Email Status',
+          patient.isEmailVerified ? 'Verified' : 'Unverified',
+          true,
+          patient.isEmailVerified,
         ),
       ],
     );
@@ -464,14 +445,6 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Personal Details'),
-        actions: [
-          IconButton(
-            key: const Key('personalDetailsTopEditButton'),
-            tooltip: 'Edit Personal Details',
-            onPressed: isOffline ? null : _openEditProfile,
-            icon: const Icon(LucideIcons.pencil, size: 19),
-          ),
-        ],
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -575,7 +548,11 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
                             InkWell(
                               onTap: _isUploadingPhoto
                                   ? null
-                                  : () => _openPhotoOptions(patient),
+                                  : () => openProfilePhotoFlow(
+                                        context,
+                                        ref,
+                                        patient: patient,
+                                      ),
                               customBorder: const CircleBorder(),
                               child: Stack(
                                 children: [
@@ -768,12 +745,12 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
                       accountInfoCard,
                       const SizedBox(height: 18),
                       Container(
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
                           color: isDark
                               ? const Color(0xFF0E3E3A)
-                              : const Color(0xFFE6F7F4),
-                          borderRadius: BorderRadius.circular(14),
+                              : const Color(0xFFD8F6EF),
+                          borderRadius: BorderRadius.circular(18),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -782,50 +759,63 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
                               children: [
                                 Icon(
                                   LucideIcons.shieldCheck,
-                                  size: 17,
+                                  size: 18,
                                   color: primaryColor,
                                 ),
                                 const SizedBox(width: 8),
-                                Text(
-                                  'Your information, your control',
-                                  style: textTheme.labelLarge?.copyWith(
-                                    color: primaryColor,
-                                    fontWeight: FontWeight.w700,
+                                Expanded(
+                                  child: Text(
+                                    'Your information, your control.',
+                                    style: textTheme.titleSmall?.copyWith(
+                                      color: isDark
+                                          ? AppColors.darkTextPrimary
+                                          : AppColors.textPrimary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 6),
                             Text(
                               'You can review and manage your personal information and privacy preferences at any time.',
                               style: textTheme.bodySmall?.copyWith(
                                 color: subtleText,
-                                height: 1.4,
+                                height: 1.45,
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            OutlinedButton(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: primaryColor,
-                                side: BorderSide(color: borderColor),
-                                backgroundColor: surfaceColor,
+                            const SizedBox(height: 14),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                elevation: 0,
+                                foregroundColor: isDark
+                                    ? AppColors.darkTextPrimary
+                                    : AppColors.textPrimary,
+                                backgroundColor: isDark
+                                    ? AppColors.darkSurface
+                                    : Colors.white,
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
+                                  horizontal: 18,
+                                  vertical: 12,
                                 ),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(14),
                                 ),
                               ),
                               onPressed: () => context.push('/privacy'),
-                              child: const Text(
-                                'Manage Privacy  >',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Manage Privacy',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  SizedBox(width: 6),
+                                  Icon(Icons.arrow_forward_rounded, size: 16),
+                                ],
                               ),
                             ),
                           ],
@@ -848,7 +838,7 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
                     child: FilledButton.icon(
                       key: const Key('editPersonalDetailsButton'),
                       onPressed: isOffline ? null : _openEditProfile,
-                      icon: const Icon(LucideIcons.pencil, size: 17),
+                      icon: const Icon(LucideIcons.squarePen, size: 17),
                       label: Text(
                         isOffline
                             ? 'Editing Unavailable Offline'
@@ -956,24 +946,40 @@ class _DetailSectionCard extends StatelessWidget {
                             ),
                           ),
                           if (rows[i].subStatus != null) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              rows[i].subStatus!,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: rows[i].subStatusSuccess
-                                    ? AppColors.successText
-                                    : AppColors.warningText,
-                              ),
+                            const SizedBox(height: 3),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  rows[i].subStatusSuccess
+                                      ? Icons.check_circle_outline_rounded
+                                      : Icons.schedule_rounded,
+                                  size: 13,
+                                  color: rows[i].subStatusSuccess
+                                      ? AppColors.successText
+                                      : AppColors.warningText,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  rows[i].subStatus!,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: rows[i].subStatusSuccess
+                                        ? AppColors.successText
+                                        : AppColors.warningText,
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ],
                       ),
                     ),
-                    if (rows[i].trailingWidget != null)
-                      rows[i].trailingWidget!
-                    else if (rows[i].onTap != null)
+                    if (rows[i].trailingWidget != null) ...[
+                      const SizedBox(width: 10),
+                      rows[i].trailingWidget!,
+                    ] else if (rows[i].onTap != null)
                       Icon(
                         Icons.chevron_right_rounded,
                         size: 18,
@@ -987,6 +993,90 @@ class _DetailSectionCard extends StatelessWidget {
               Divider(
                 height: 1,
                 indent: 62,
+                color: borderColor.withValues(alpha: 0.7),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AccountInfoCard extends StatelessWidget {
+  const _AccountInfoCard({
+    required this.surfaceColor,
+    required this.borderColor,
+    required this.items,
+  });
+
+  final Color surfaceColor;
+  final Color borderColor;
+  final List<(String, String, bool, bool)> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final subtleText = Theme.of(context).colorScheme.onSurfaceVariant;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    items[i].$1,
+                    style: textTheme.bodySmall?.copyWith(color: subtleText),
+                  ),
+                  const SizedBox(width: 12),
+                  if (items[i].$3)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          items[i].$4
+                              ? Icons.check_circle_outline_rounded
+                              : Icons.pending_outlined,
+                          size: 15,
+                          color: items[i].$4
+                              ? AppColors.successText
+                              : AppColors.warningText,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          items[i].$2,
+                          style: textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: items[i].$4
+                                ? AppColors.successText
+                                : AppColors.warningText,
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Text(
+                      items[i].$2,
+                      style: textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (i < items.length - 1)
+              Divider(
+                height: 1,
+                indent: 16,
+                endIndent: 16,
                 color: borderColor.withValues(alpha: 0.7),
               ),
           ],

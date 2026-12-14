@@ -5,6 +5,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
+import 'package:mediconnect/core/widgets/healora_date_picker.dart';
+import 'package:mediconnect/core/widgets/healora_phone_field.dart';
 import 'package:mediconnect/data/providers/repository_providers.dart';
 import 'package:mediconnect/domain/models/appointment.dart';
 import 'package:mediconnect/domain/models/doctor.dart';
@@ -100,7 +102,7 @@ class _BookAppointmentScreenState extends ConsumerState<BookAppointmentScreen> {
     if (patient == null) return;
     _prefilledPatient = true;
     _patientNameController.text = patient.fullName;
-    _patientPhoneController.text = patient.phone;
+    _patientPhoneController.text = stripIndiaDialCode(patient.phone);
     _patientDob = patient.dateOfBirth;
   }
 
@@ -921,8 +923,9 @@ class _BookAppointmentScreenState extends ConsumerState<BookAppointmentScreen> {
             ),
             TextButton.icon(
               onPressed: () async {
-                final picked = await showDatePicker(
+                final picked = await showHealoraDatePicker(
                   context: context,
+                  title: 'Select Appointment Date',
                   initialDate: effectiveDate,
                   firstDate: DateTime.now(),
                   lastDate: DateTime.now().add(const Duration(days: 60)),
@@ -1079,49 +1082,39 @@ class _BookAppointmentScreenState extends ConsumerState<BookAppointmentScreen> {
                 (v?.trim().length ?? 0) < 2 ? 'Enter patient full name' : null,
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: InkWell(
-                  key: const Key('bookingDobField'),
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: _patientDob ?? DateTime(1995, 1, 1),
-                      firstDate: DateTime(1900),
-                      lastDate: DateTime.now(),
-                    );
-                    if (picked != null && mounted) {
-                      setState(() => _patientDob = picked);
-                    }
-                  },
-                  child: InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Date of Birth',
-                    ),
-                    child: Text(
-                      _patientDob == null
-                          ? 'Select date'
-                          : DateFormatters.shortDate(_patientDob!),
-                      style: textTheme.bodyMedium,
-                    ),
-                  ),
-                ),
+          InkWell(
+            key: const Key('bookingDobField'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: () async {
+              final picked = await showHealoraDatePicker(
+                context: context,
+                title: 'Select Date of Birth',
+                initialDate: _patientDob ?? DateTime(1995, 1, 1),
+                firstDate: DateTime(1900),
+                lastDate: DateTime.now(),
+                onClear: () => setState(() => _patientDob = null),
+              );
+              if (picked != null && mounted) {
+                setState(() => _patientDob = picked);
+              }
+            },
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                labelText: 'Date of Birth',
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextFormField(
-                  key: const Key('bookingPhoneField'),
-                  controller: _patientPhoneController,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'Contact Phone',
-                    hintText: '+91 98765 43210',
-                  ),
-                ),
+              child: Text(
+                _patientDob == null
+                    ? 'Select date'
+                    : DateFormatters.shortDate(_patientDob!),
+                style: textTheme.bodyMedium,
               ),
-            ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          HealoraPhoneField(
+            fieldKey: const Key('bookingPhoneField'),
+            controller: _patientPhoneController,
+            labelText: 'Contact Phone',
           ),
           const SizedBox(height: 12),
           TextFormField(

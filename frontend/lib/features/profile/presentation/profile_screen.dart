@@ -7,8 +7,11 @@ import 'package:mediconnect/core/widgets/patient_avatar.dart';
 import 'package:mediconnect/data/providers/repository_providers.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
+import 'package:mediconnect/features/profile/presentation/emergency_contacts_screen.dart';
+import 'package:mediconnect/features/profile/presentation/health_profile_screen.dart';
+import 'package:mediconnect/features/profile/presentation/manage_addresses_screen.dart';
 import 'package:mediconnect/features/profile/presentation/profile_sheets.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mediconnect/features/profile/presentation/settings_screen.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -18,29 +21,13 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
-  static const String _langPrefKey = 'healora_app_language';
-  static const String _apptRemPrefKey = 'healora_appt_reminders';
-  static const String _medRemPrefKey = 'healora_med_reminders';
-
-  bool _apptReminders = true;
-  bool _medReminders = true;
-  String _language = 'English';
-
   @override
   void initState() {
     super.initState();
-    _loadPreferences();
+    _loadThemePreference();
   }
 
-  Future<void> _loadPreferences() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _language = prefs.getString(_langPrefKey) ?? 'English';
-      _apptReminders = prefs.getBool(_apptRemPrefKey) ?? true;
-      _medReminders = prefs.getBool(_medRemPrefKey) ?? true;
-    });
-
+  Future<void> _loadThemePreference() async {
     if (const bool.fromEnvironment('USE_MOCK_DATA', defaultValue: false)) {
       return;
     }
@@ -59,55 +46,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       } else if (themeStr == 'light') {
         ref.read(themeModeProvider.notifier).setThemeMode(ThemeMode.light);
       }
-      setState(() {
-        _apptReminders =
-            (data['appointment_reminders'] as bool?) ?? _apptReminders;
-        _medReminders =
-            (data['medication_reminders'] as bool?) ?? _medReminders;
-      });
     } catch (_) {
       // Ignore offline or test-mode preference fetch failures cleanly.
-    }
-  }
-
-  Future<void> _syncPreferences({
-    ThemeMode? themeMode,
-    bool? apptReminders,
-    bool? medReminders,
-  }) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (apptReminders != null) {
-      await prefs.setBool(_apptRemPrefKey, apptReminders);
-    }
-    if (medReminders != null) {
-      await prefs.setBool(_medRemPrefKey, medReminders);
-    }
-    if (const bool.fromEnvironment('USE_MOCK_DATA', defaultValue: false)) {
-      return;
-    }
-    try {
-      final payload = <String, dynamic>{};
-      if (themeMode != null) {
-        payload['theme_mode'] = switch (themeMode) {
-          ThemeMode.dark => 'dark',
-          ThemeMode.system => 'system',
-          ThemeMode.light => 'light',
-        };
-      }
-      if (apptReminders != null) {
-        payload['appointment_reminders'] = apptReminders;
-      }
-      if (medReminders != null) {
-        payload['medication_reminders'] = medReminders;
-      }
-      if (payload.isNotEmpty) {
-        await ref
-            .read(apiClientProvider)
-            .dio
-            .patch<Map<String, dynamic>>('/preferences', data: payload);
-      }
-    } catch (_) {
-      // Ignore offline sync failures cleanly.
     }
   }
 
@@ -131,24 +71,33 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return score.clamp(20, 100);
   }
 
-  String _themeLabel(ThemeMode mode) => switch (mode) {
-        ThemeMode.light => 'Light',
-        ThemeMode.dark => 'Dark',
-        ThemeMode.system => 'System',
-      };
+  Future<void> _openSettings() async {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      await router.push('/profile/settings');
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const SettingsScreen(),
+        ),
+      );
+    }
+  }
 
   Future<void> _handleLogOut() async {
-    final confirmed = await showLogoutConfirmationSheet(context);
-    if (confirmed && mounted) {
-      await ref.read(authControllerProvider.notifier).signOut();
-    }
+    final patient = ref.read(authControllerProvider).value;
+    await showLogoutConfirmationSheet(
+      context,
+      patient: patient,
+      onPerformSignOut: () =>
+          ref.read(authControllerProvider.notifier).signOut(),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
     final patient = authState.value;
-    final themeMode = ref.watch(themeModeProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
     final primaryColor = isDark ? AppColors.secondary : AppColors.primary;
@@ -202,21 +151,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 InkWell(
                   key: const Key('profileSettingsHeaderButton'),
                   borderRadius: BorderRadius.circular(22),
-                  onTap: () => showNotificationPreferencesSheet(
-                    context,
-                    appointmentReminders: _apptReminders,
-                    medicationReminders: _medReminders,
-                    onSave: (appt, med) async {
-                      setState(() {
-                        _apptReminders = appt;
-                        _medReminders = med;
-                      });
-                      await _syncPreferences(
-                        apptReminders: appt,
-                        medReminders: med,
-                      );
-                    },
-                  ),
+                  onTap: _openSettings,
                   child: Container(
                     width: 40,
                     height: 40,
@@ -264,28 +199,53 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   icon: LucideIcons.heartPulse,
                   title: 'Health Profile',
                   subtitle: 'Blood group, allergies & family members',
-                  onTap: () =>
-                      showHealthProfileSheet(context, patient: patient),
+                  onTap: () {
+                    if (GoRouter.maybeOf(context) != null) {
+                      context.push('/profile/health-profile');
+                    } else {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const HealthProfileScreen(),
+                        ),
+                      );
+                    }
+                  },
                 ),
                 _ProfileMenuItem(
                   key: const Key('profileEmergencyContactsTile'),
                   icon: LucideIcons.phoneCall,
                   title: 'Emergency Contacts',
                   subtitle: 'Manage emergency contact information',
-                  onTap: () => showEmergencyContactsSheet(
-                    context,
-                    userId: patient.id,
-                  ),
+                  onTap: () {
+                    if (GoRouter.maybeOf(context) != null) {
+                      context.push('/profile/emergency-contacts');
+                    } else {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              EmergencyContactsScreen(userId: patient.id),
+                        ),
+                      );
+                    }
+                  },
                 ),
                 _ProfileMenuItem(
                   key: const Key('profileAddressesTile'),
                   icon: LucideIcons.mapPin,
                   title: 'Manage Addresses',
                   subtitle: 'Manage your saved addresses',
-                  onTap: () => showManageAddressesSheet(
-                    context,
-                    userId: patient.id,
-                  ),
+                  onTap: () {
+                    if (GoRouter.maybeOf(context) != null) {
+                      context.push('/profile/addresses');
+                    } else {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              ManageAddressesScreen(userId: patient.id),
+                        ),
+                      );
+                    }
+                  },
                 ),
               ],
             ),
@@ -329,116 +289,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ],
             ),
             const SizedBox(height: 20),
-            _SectionLabel(label: 'Preferences & Security'),
-            const SizedBox(height: 8),
             _ProfileMenuGroup(
               surfaceColor: surfaceColor,
               borderColor: borderColor,
               items: [
                 _ProfileMenuItem(
-                  icon: LucideIcons.bell,
-                  title: 'Notification Preferences',
-                  subtitle: 'Manage healthcare and appointment alerts',
-                  onTap: () => showNotificationPreferencesSheet(
-                    context,
-                    appointmentReminders: _apptReminders,
-                    medicationReminders: _medReminders,
-                    onSave: (appt, med) async {
-                      setState(() {
-                        _apptReminders = appt;
-                        _medReminders = med;
-                      });
-                      await _syncPreferences(
-                        apptReminders: appt,
-                        medReminders: med,
-                      );
-                    },
-                  ),
-                ),
-                _ProfileMenuItem(
-                  key: const Key('profileAppearanceTile'),
-                  icon: LucideIcons.palette,
-                  title: 'Appearance',
-                  subtitle: 'Manage Light, Dark and System theme',
-                  trailingBadge: _themeLabel(themeMode),
-                  onTap: () => showAppearanceSheet(
-                    context,
-                    ref,
-                    onSyncTheme: (mode) => _syncPreferences(themeMode: mode),
-                  ),
-                ),
-                _ProfileMenuItem(
-                  key: const Key('profileLanguageTile'),
-                  icon: LucideIcons.languages,
-                  title: 'Language',
-                  subtitle: 'Manage application language',
-                  trailingBadge: _language,
-                  onTap: () async {
-                    final chosen = await showLanguageSheet(
-                      context,
-                      currentLanguage: _language,
-                    );
-                    if (chosen != null && mounted) {
-                      setState(() => _language = chosen);
-                      final prefs = await SharedPreferences.getInstance();
-                      await prefs.setString(_langPrefKey, chosen);
-                    }
-                  },
-                ),
-                _ProfileMenuItem(
-                  icon: LucideIcons.shield,
-                  title: 'Account & Security',
-                  subtitle: 'Manage password, email and access',
-                  onTap: () => showAccountSecuritySheet(
-                    context,
-                    ref,
-                    patient: patient,
-                  ),
-                ),
-                _ProfileMenuItem(
-                  icon: LucideIcons.lock,
-                  title: 'Privacy & Data',
-                  subtitle: 'Personal info, privacy & account deletion',
-                  onTap: () => showPrivacyDataSheet(context, ref),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            _SectionLabel(label: 'Help & Information'),
-            const SizedBox(height: 8),
-            _ProfileMenuGroup(
-              surfaceColor: surfaceColor,
-              borderColor: borderColor,
-              items: [
-                _ProfileMenuItem(
-                  icon: LucideIcons.circleHelp,
-                  title: 'Help & Support',
-                  subtitle: 'Access the Help Center and support',
-                  onTap: () => context.push('/support'),
-                ),
-                _ProfileMenuItem(
-                  icon: LucideIcons.messageSquare,
-                  title: 'Send Feedback',
-                  subtitle: 'Share feedback about the application',
-                  onTap: () => showSendFeedbackSheet(context, ref),
-                ),
-                _ProfileMenuItem(
-                  icon: LucideIcons.fileCheck,
-                  title: 'Terms & Conditions',
-                  subtitle: 'Review terms of service',
-                  onTap: () => context.push('/terms'),
-                ),
-                _ProfileMenuItem(
-                  icon: LucideIcons.shieldCheck,
-                  title: 'Privacy Policy',
-                  subtitle: 'How Healora protects your data',
-                  onTap: () => context.push('/privacy'),
-                ),
-                _ProfileMenuItem(
-                  icon: LucideIcons.info,
-                  title: 'About Healora',
-                  subtitle: 'App version, information and team',
-                  onTap: () => showAboutHealoraSheet(context),
+                  key: const Key('profileOpenSettingsTile'),
+                  icon: LucideIcons.settings,
+                  title: 'Settings',
+                  subtitle: 'Notifications, appearance, security & support',
+                  onTap: _openSettings,
                 ),
               ],
             ),
@@ -604,7 +464,7 @@ class _ProfileHeroCard extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(
-                    LucideIcons.pencil,
+                    LucideIcons.squarePen,
                     size: 15,
                     color: Colors.white,
                   ),

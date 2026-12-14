@@ -7,6 +7,7 @@ import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
 import 'package:mediconnect/core/widgets/async_value_view.dart';
 import 'package:mediconnect/core/widgets/empty_state_view.dart';
+import 'package:mediconnect/core/widgets/healora_date_picker.dart';
 import 'package:mediconnect/data/providers/repository_providers.dart';
 import 'package:mediconnect/domain/models/appointment.dart';
 import 'package:mediconnect/domain/models/doctor.dart';
@@ -208,8 +209,9 @@ class _DoctorAvailabilityScreenState
                               ),
                               TextButton.icon(
                                 onPressed: () async {
-                                  final picked = await showDatePicker(
+                                  final picked = await showHealoraDatePicker(
                                     context: context,
+                                    title: 'Select Appointment Date',
                                     initialDate: effectiveDate,
                                     firstDate: DateTime.now(),
                                     lastDate: DateTime.now()

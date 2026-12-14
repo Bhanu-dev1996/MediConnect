@@ -26,6 +26,9 @@ class _MediConnectAppState extends ConsumerState<MediConnectApp> {
   @override
   void initState() {
     super.initState();
+    Future.microtask(
+      () => ref.read(displayPreferencesProvider.notifier).loadFromPrefs(),
+    );
     final duration = ref.read(splashDurationProvider);
     if (duration <= Duration.zero) {
       _splashElapsed = true;
@@ -51,6 +54,7 @@ class _MediConnectAppState extends ConsumerState<MediConnectApp> {
     final authAsync = ref.watch(authControllerProvider);
     final onboardingAsync = ref.watch(onboardingControllerProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final displayPrefs = ref.watch(displayPreferencesProvider);
 
     if (!_splashElapsed ||
         (authAsync.isLoading && !authAsync.hasValue) ||
@@ -92,6 +96,19 @@ class _MediConnectAppState extends ConsumerState<MediConnectApp> {
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,
       routerConfig: router,
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        final baseScale = mq.textScaler.scale(1.0);
+        return MediaQuery(
+          data: mq.copyWith(
+            textScaler: TextScaler.linear(
+              baseScale * displayPrefs.textScale.factor,
+            ),
+            disableAnimations: displayPrefs.reduceMotion || mq.disableAnimations,
+          ),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
     );
   }
 }

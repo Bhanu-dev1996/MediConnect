@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
+import 'package:mediconnect/core/widgets/app_switch.dart';
 import 'package:mediconnect/domain/models/health_article.dart';
 import 'package:mediconnect/features/home/controllers/home_dashboard_providers.dart';
 
@@ -131,7 +132,7 @@ class _ArticlesScreenState extends ConsumerState<ArticlesScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    SwitchListTile(
+                    AppSwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Saved bookmarks only'),
                       value: draftSaved,

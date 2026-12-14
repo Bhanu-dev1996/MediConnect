@@ -42,6 +42,27 @@ class ResetPasswordRequest(BaseModel):
     new_password: str = Field(min_length=8, max_length=72)
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=72)
+    new_password: str = Field(min_length=8, max_length=72)
+
+
+class ChangeEmailRequestPayload(BaseModel):
+    new_email: EmailStr
+    current_password: str | None = Field(default=None, max_length=72)
+
+
+class ConfirmChangeEmailRequest(BaseModel):
+    new_email: EmailStr
+    otp_code: str = Field(min_length=6, max_length=8)
+
+
+class DeleteAccountRequest(BaseModel):
+    current_password: str | None = Field(default=None, max_length=72)
+    reason: str | None = Field(default=None, max_length=120)
+    feedback: str | None = Field(default=None, max_length=500)
+
+
 class GoogleAuthRequest(BaseModel):
     id_token: str | None = None
     access_token: str | None = None

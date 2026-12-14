@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
+import 'package:mediconnect/core/widgets/app_switch.dart';
 import 'package:mediconnect/data/providers/repository_providers.dart';
 import 'package:mediconnect/domain/models/doctor.dart';
 import 'package:mediconnect/domain/models/facility.dart';
@@ -247,7 +248,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen>
                               ],
                             ),
                             const SizedBox(height: 12),
-                            SwitchListTile(
+                            AppSwitchListTile(
                               contentPadding: EdgeInsets.zero,
                               title: const Text('Telehealth available'),
                               value: draft.telehealthOnly,
@@ -255,7 +256,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen>
                                 () => draft = draft.copyWith(telehealthOnly: v),
                               ),
                             ),
-                            SwitchListTile(
+                            AppSwitchListTile(
                               contentPadding: EdgeInsets.zero,
                               title: const Text('Available slots only'),
                               value: draft.availableOnly,

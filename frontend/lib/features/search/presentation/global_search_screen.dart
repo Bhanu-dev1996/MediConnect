@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
+import 'package:mediconnect/core/widgets/app_switch.dart';
 import 'package:mediconnect/features/doctors/controllers/doctor_discovery_controller.dart';
 import 'package:mediconnect/features/home/controllers/home_dashboard_providers.dart';
 import 'package:mediconnect/features/home/presentation/home_sheets.dart';
@@ -118,7 +119,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    SwitchListTile(
+                    AppSwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Telehealth available only'),
                       value: draft.telehealthOnly,
@@ -126,7 +127,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
                         () => draft = draft.copyWith(telehealthOnly: v),
                       ),
                     ),
-                    SwitchListTile(
+                    AppSwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Open appointment slots only'),
                       value: draft.availableOnly,

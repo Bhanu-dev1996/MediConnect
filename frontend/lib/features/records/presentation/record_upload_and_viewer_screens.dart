@@ -7,6 +7,7 @@ import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
 import 'package:mediconnect/core/widgets/async_value_view.dart';
 import 'package:mediconnect/core/widgets/empty_state_view.dart';
+import 'package:mediconnect/core/widgets/healora_date_picker.dart';
 import 'package:mediconnect/domain/models/medical_record.dart';
 import 'package:mediconnect/features/appointments/presentation/booking_flow_widgets.dart';
 import 'package:mediconnect/features/records/controllers/records_controller.dart';
@@ -419,8 +420,9 @@ class _UploadRecordScreenState extends ConsumerState<UploadRecordScreen> {
           InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () async {
-              final picked = await showDatePicker(
+              final picked = await showHealoraDatePicker(
                 context: context,
+                title: 'Select Record Date',
                 initialDate: _recordedDate,
                 firstDate: DateTime(2000),
                 lastDate: DateTime.now(),
@@ -1071,8 +1073,9 @@ class _EditRecordScreenState extends ConsumerState<EditRecordScreen> {
                         InkWell(
                           borderRadius: BorderRadius.circular(12),
                           onTap: () async {
-                            final picked = await showDatePicker(
+                            final picked = await showHealoraDatePicker(
                               context: context,
+                              title: 'Select Record Date',
                               initialDate: _recordedDate,
                               firstDate: DateTime(2000),
                               lastDate: DateTime.now(),

@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/widgets/async_value_view.dart';
 import 'package:mediconnect/data/providers/repository_providers.dart';
 import 'package:mediconnect/domain/models/support_ticket.dart';
 import 'package:mediconnect/features/support/controllers/support_controller.dart';
+import 'package:mediconnect/features/support/presentation/help_centre_data.dart';
 
 class SupportScreen extends ConsumerStatefulWidget {
   const SupportScreen({super.key});
@@ -39,6 +41,16 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
             category: _category,
             message: _messageController.text,
           );
+      await recordSupportTicketLocally(
+        RecentSupportRequest(
+          id: ticket.id,
+          subject: ticket.subject,
+          status: 'Open',
+          updatedAt: DateFormat('d MMMM yyyy').format(ticket.createdAt),
+          category: ticket.category,
+          message: ticket.message,
+        ),
+      );
       if (!mounted) return;
       _subjectController.clear();
       _messageController.clear();

@@ -31,9 +31,22 @@ import 'package:mediconnect/features/medications/presentation/medications_screen
 import 'package:mediconnect/features/notifications/presentation/notifications_screen.dart';
 import 'package:mediconnect/features/payments/presentation/payments_screen.dart';
 import 'package:mediconnect/features/prescriptions/presentation/prescriptions_screen.dart';
+import 'package:mediconnect/features/profile/presentation/account_security_screen.dart';
+import 'package:mediconnect/features/profile/presentation/appearance_screen.dart';
+import 'package:mediconnect/features/profile/presentation/change_email_screen.dart';
+import 'package:mediconnect/features/profile/presentation/change_password_screen.dart';
+import 'package:mediconnect/features/profile/presentation/delete_account_screen.dart';
+import 'package:mediconnect/features/profile/presentation/edit_health_profile_screen.dart';
 import 'package:mediconnect/features/profile/presentation/edit_profile_screen.dart';
+import 'package:mediconnect/features/profile/presentation/emergency_contacts_screen.dart';
+import 'package:mediconnect/features/profile/presentation/health_profile_screen.dart';
+import 'package:mediconnect/features/profile/presentation/language_screen.dart';
+import 'package:mediconnect/features/profile/presentation/manage_addresses_screen.dart';
+import 'package:mediconnect/features/profile/presentation/notification_preferences_screen.dart';
 import 'package:mediconnect/features/profile/presentation/personal_details_screen.dart';
+import 'package:mediconnect/features/profile/presentation/privacy_data_screen.dart';
 import 'package:mediconnect/features/profile/presentation/profile_screen.dart';
+import 'package:mediconnect/features/profile/presentation/settings_screen.dart';
 import 'package:mediconnect/features/quick_actions/presentation/quick_actions_screen.dart';
 import 'package:mediconnect/features/records/presentation/record_detail_screen.dart';
 import 'package:mediconnect/features/records/presentation/record_upload_and_viewer_screens.dart';
@@ -41,7 +54,14 @@ import 'package:mediconnect/features/records/presentation/records_screen.dart';
 import 'package:mediconnect/features/search/presentation/global_search_screen.dart';
 import 'package:mediconnect/features/search/presentation/search_results_screen.dart';
 import 'package:mediconnect/features/specialties/presentation/specialties_screen.dart';
-import 'package:mediconnect/features/support/presentation/support_screen.dart';
+import 'package:mediconnect/features/support/presentation/about_healora_screen.dart';
+import 'package:mediconnect/features/support/presentation/contact_support_screen.dart';
+import 'package:mediconnect/features/support/presentation/faqs_screen.dart';
+import 'package:mediconnect/features/support/presentation/help_article_detail_screen.dart';
+import 'package:mediconnect/features/support/presentation/help_centre_screen.dart';
+import 'package:mediconnect/features/support/presentation/my_support_tickets_screen.dart';
+import 'package:mediconnect/features/support/presentation/send_feedback_screen.dart';
+import 'package:mediconnect/features/support/presentation/ticket_details_screen.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -296,6 +316,90 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     parentNavigatorKey: _rootNavigatorKey,
                     builder: (context, state) => const EditProfileScreen(),
                   ),
+                  GoRoute(
+                    path: 'health-profile',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const HealthProfileScreen(),
+                    routes: [
+                      GoRoute(
+                        path: 'edit',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) => EditHealthProfileScreen(
+                          initialSection:
+                              state.uri.queryParameters['section'] ?? 'basic',
+                        ),
+                      ),
+                    ],
+                  ),
+                  GoRoute(
+                    path: 'emergency-contacts',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) =>
+                        const EmergencyContactsScreen(),
+                  ),
+                  GoRoute(
+                    path: 'addresses',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) =>
+                        const ManageAddressesScreen(),
+                  ),
+                  GoRoute(
+                    path: 'settings',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const SettingsScreen(),
+                    routes: [
+                      GoRoute(
+                        path: 'notifications',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) =>
+                            const NotificationPreferencesScreen(),
+                      ),
+                      GoRoute(
+                        path: 'appearance',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) =>
+                            const AppearanceScreen(),
+                      ),
+                      GoRoute(
+                        path: 'language',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) => const LanguageScreen(),
+                      ),
+                      GoRoute(
+                        path: 'account-security',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) =>
+                            const AccountSecurityScreen(),
+                      ),
+                      GoRoute(
+                        path: 'change-password',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) =>
+                            const ChangePasswordScreen(),
+                      ),
+                      GoRoute(
+                        path: 'change-email',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) => const ChangeEmailScreen(),
+                      ),
+                      GoRoute(
+                        path: 'privacy-data',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) => const PrivacyDataScreen(),
+                      ),
+                      GoRoute(
+                        path: 'delete-account',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) =>
+                            const DeleteAccountScreen(),
+                      ),
+                      GoRoute(
+                        path: 'help-centre',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) => const HelpCentreScreen(),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ],
@@ -392,9 +496,53 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const PaymentsScreen(),
       ),
       GoRoute(
+        path: '/help-centre',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const HelpCentreScreen(),
+      ),
+      GoRoute(
+        path: '/help-article/:id',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => HelpArticleDetailScreen(
+          articleId: state.pathParameters['id']!,
+        ),
+      ),
+      GoRoute(
+        path: '/faqs',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => FaqsScreen(
+          initialCategoryId: state.uri.queryParameters['category'] ?? 'all',
+          initialExpandedFaqId: state.uri.queryParameters['faq'],
+        ),
+      ),
+      GoRoute(
         path: '/support',
         parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const SupportScreen(),
+        builder: (context, state) => const ContactSupportScreen(),
+      ),
+      GoRoute(
+        path: '/feedback',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const SendFeedbackScreen(),
+      ),
+      GoRoute(
+        path: '/about',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const AboutHealoraScreen(),
+      ),
+      GoRoute(
+        path: '/support-tickets',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const MySupportTicketsScreen(),
+        routes: [
+          GoRoute(
+            path: ':id',
+            parentNavigatorKey: _rootNavigatorKey,
+            builder: (context, state) => TicketDetailsScreen(
+              ticketId: state.pathParameters['id']!,
+            ),
+          ),
+        ],
       ),
       GoRoute(
         path: '/video-consultation',

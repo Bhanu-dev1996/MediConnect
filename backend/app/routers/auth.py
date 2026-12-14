@@ -29,7 +29,11 @@ from app.db.models import FamilyMemberRecord, Profile, UserPreference
 from app.db.seed import DEMO_USER_EMAIL
 from app.schemas.models import (
     AuthTokenResponse,
+    ChangeEmailRequestPayload,
+    ChangePasswordRequest,
     CompleteProfileRequest,
+    ConfirmChangeEmailRequest,
+    DeleteAccountRequest,
     FamilyMemberCreate,
     FamilyMemberOut,
     ForgotPasswordRequest,
@@ -498,6 +502,169 @@ async def reset_password(
     except EmailDeliveryError:
         pass
     return MessageResponse(message="Password updated successfully.")
+
+
+@router.post("/auth/change-password", response_model=MessageResponse)
+async def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The current password is incorrect.",
+        )
+    if payload.current_password == payload.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must differ from the current password.",
+        )
+    current_user.password_hash = hash_password(payload.new_password)
+    await record_audit(
+        db,
+        user_id=current_user.id,
+        action="auth.change_password",
+        resource_type="profile",
+        resource_id=current_user.id,
+    )
+    await db.commit()
+    ua = (request.headers.get("user-agent") or "").strip()
+    device_label = ua[:48] if ua else "Healora App (Verified Session)"
+    try:
+        await send_password_changed_email(
+            to_email=current_user.email,
+            full_name=current_user.full_name,
+            device_info=device_label,
+        )
+    except EmailDeliveryError:
+        pass
+    return MessageResponse(message="Password updated successfully.")
+
+
+_pending_email_changes: dict[str, tuple[str, str, int]] = {}
+
+
+@router.post("/auth/change-email/request", response_model=MessageResponse)
+async def request_change_email(
+    payload: ChangeEmailRequestPayload,
+    request: Request,
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    new_email = payload.new_email.strip().lower()
+    if new_email == current_user.email.strip().lower():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New email must differ from your current registered email.",
+        )
+    if payload.current_password is not None:
+        if not verify_password(payload.current_password, current_user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The current password is incorrect.",
+            )
+    existing = await db.scalar(select(Profile).where(Profile.email == new_email))
+    if existing is not None and existing.id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="We couldn't use this email address. Try another address or contact support.",
+        )
+
+    otp = _generate_verification_otp()
+    exp_ts = int(datetime.now(timezone.utc).timestamp()) + 900
+    _pending_email_changes[current_user.id] = (new_email, otp, exp_ts)
+
+    settings = get_settings()
+    base_url = (
+        settings.public_base_url.strip() or str(request.base_url)
+    ).rstrip("/")
+    verify_link = (
+        f"{base_url}/verify-email?email={quote(new_email)}&code={quote(otp)}"
+    )
+    app_link = (
+        f"healora://verify-email?email={quote(new_email)}&code={quote(otp)}"
+    )
+    try:
+        await send_verification_email(
+            to_email=new_email,
+            full_name=current_user.full_name,
+            verify_link=verify_link,
+            otp_code=otp,
+            app_link=app_link,
+        )
+    except EmailDeliveryError:
+        pass
+    return MessageResponse(
+        message="Verification instructions sent to your new email address."
+    )
+
+
+@router.post("/auth/change-email/confirm", response_model=PatientProfileOut)
+async def confirm_change_email(
+    payload: ConfirmChangeEmailRequest,
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PatientProfileOut:
+    new_email = payload.new_email.strip().lower()
+    pending = _pending_email_changes.get(current_user.id)
+    if pending is None or pending[0] != new_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid verification code. Please check and try again.",
+        )
+    _, expected_otp, exp_ts = pending
+    if int(datetime.now(timezone.utc).timestamp()) > exp_ts:
+        _pending_email_changes.pop(current_user.id, None)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This verification code has expired. Request a new code to continue.",
+        )
+    if payload.otp_code.strip() != expected_otp:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid verification code. Please check and try again.",
+        )
+
+    existing = await db.scalar(select(Profile).where(Profile.email == new_email))
+    if existing is not None and existing.id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="We couldn't use this email address. Try another address or contact support.",
+        )
+
+    current_user.email = new_email
+    current_user.is_email_verified = True
+    await record_audit(
+        db,
+        user_id=current_user.id,
+        action="auth.change_email",
+        resource_type="profile",
+        resource_id=current_user.id,
+    )
+    await db.commit()
+    await db.refresh(current_user)
+    _pending_email_changes.pop(current_user.id, None)
+    return await _build_profile_out(db, current_user)
+
+
+@router.post("/auth/account/delete", response_model=MessageResponse)
+async def delete_account(
+    payload: DeleteAccountRequest,
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    if payload.current_password is not None:
+        if not verify_password(payload.current_password, current_user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The password you entered is incorrect. Please try again.",
+            )
+    _pending_email_changes.pop(current_user.id, None)
+    await db.delete(current_user)
+    await db.commit()
+    return MessageResponse(message="Account deleted successfully.")
 
 
 @router.get("/profile/me", response_model=PatientProfileOut)

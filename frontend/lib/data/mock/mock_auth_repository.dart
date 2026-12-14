@@ -270,6 +270,91 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+    if (currentPassword.length < 6) {
+      throw const AppException(
+        'The current password is incorrect.',
+        type: AppErrorType.validation,
+      );
+    }
+    if (currentPassword == newPassword) {
+      throw const AppException(
+        'New password must differ from the current password.',
+        type: AppErrorType.validation,
+      );
+    }
+    if (newPassword.length < 12 || newPassword.length > 72) {
+      throw const AppException(
+        'Password must be between 12 and 72 characters.',
+        type: AppErrorType.validation,
+      );
+    }
+  }
+
+  @override
+  Future<void> requestEmailChange({
+    required String newEmail,
+    String? currentPassword,
+  }) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+    final normalized = newEmail.trim().toLowerCase();
+    if (normalized == _store.demoPatient.email.trim().toLowerCase()) {
+      throw const AppException(
+        'New email must differ from your current registered email.',
+        type: AppErrorType.validation,
+      );
+    }
+    if (currentPassword != null && currentPassword.length < 6) {
+      throw const AppException(
+        'The current password is incorrect.',
+        type: AppErrorType.validation,
+      );
+    }
+  }
+
+  @override
+  Future<Patient> confirmEmailChange({
+    required String newEmail,
+    required String otpCode,
+  }) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+    if (otpCode.trim() != demoOtpCode) {
+      throw const AppException(
+        'Invalid verification code. Please check and try again.',
+        type: AppErrorType.validation,
+      );
+    }
+    final updated = _store.demoPatient.copyWith(
+      email: newEmail.trim().toLowerCase(),
+      isEmailVerified: true,
+    );
+    _store.demoPatient = updated;
+    return updated;
+  }
+
+  @override
+  Future<void> deleteAccount({
+    String? currentPassword,
+    String? reason,
+    String? feedback,
+  }) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+    if (currentPassword != null && currentPassword.length < 6) {
+      throw const AppException(
+        'The password you entered is incorrect. Please try again.',
+        type: AppErrorType.validation,
+      );
+    }
+    await _tokenStorage.clearTokens();
+    final prefs = await _prefs();
+    await prefs.remove(_rememberKey);
+  }
+
+  @override
   Future<Patient> updateProfile({
     required String fullName,
     required String phone,

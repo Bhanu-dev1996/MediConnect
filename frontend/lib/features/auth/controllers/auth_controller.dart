@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mediconnect/data/providers/repository_providers.dart';
 import 'package:mediconnect/domain/models/patient.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 final onboardingControllerProvider =
     AsyncNotifierProvider<OnboardingController, bool>(
@@ -37,6 +38,19 @@ class AuthController extends AsyncNotifier<Patient?> {
     return ref.read(authRepositoryProvider).restoreSession();
   }
 
+  Future<void> _saveAuthProvider(String? provider) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (provider == null) {
+        await prefs.remove('healora_auth_provider');
+      } else {
+        await prefs.setString('healora_auth_provider', provider);
+      }
+    } catch (_) {
+      // Ignore storage errors when persistence is unavailable.
+    }
+  }
+
   Future<Patient> signIn({
     required String email,
     required String password,
@@ -48,6 +62,7 @@ class AuthController extends AsyncNotifier<Patient?> {
       password: password,
       rememberMe: rememberMe,
     );
+    await _saveAuthProvider('email');
     state = AsyncData(patient);
     ref.invalidate(onboardingControllerProvider);
     return patient;
@@ -55,6 +70,7 @@ class AuthController extends AsyncNotifier<Patient?> {
 
   Future<Patient> signInWithGoogle() async {
     final patient = await ref.read(authRepositoryProvider).signInWithGoogle();
+    await _saveAuthProvider('google');
     state = AsyncData(patient);
     ref.invalidate(onboardingControllerProvider);
     return patient;
@@ -63,6 +79,7 @@ class AuthController extends AsyncNotifier<Patient?> {
   Future<Patient> signInAsDemo() async {
     final repo = ref.read(authRepositoryProvider);
     final patient = await repo.signInAsDemo();
+    await _saveAuthProvider('email');
     state = AsyncData(patient);
     ref.invalidate(onboardingControllerProvider);
     return patient;
@@ -104,6 +121,7 @@ class AuthController extends AsyncNotifier<Patient?> {
           email: email,
           otpCode: otpCode,
         );
+    await _saveAuthProvider('email');
     state = AsyncData(patient);
     ref.invalidate(onboardingControllerProvider);
     return patient;
@@ -127,6 +145,55 @@ class AuthController extends AsyncNotifier<Patient?> {
           email: email,
           recoveryToken: recoveryToken,
         );
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) {
+    return ref.read(authRepositoryProvider).changePassword(
+          currentPassword: currentPassword,
+          newPassword: newPassword,
+        );
+  }
+
+  Future<void> requestEmailChange({
+    required String newEmail,
+    String? currentPassword,
+  }) {
+    return ref.read(authRepositoryProvider).requestEmailChange(
+          newEmail: newEmail,
+          currentPassword: currentPassword,
+        );
+  }
+
+  Future<Patient> confirmEmailChange({
+    required String newEmail,
+    required String otpCode,
+  }) async {
+    final updated = await ref.read(authRepositoryProvider).confirmEmailChange(
+          newEmail: newEmail,
+          otpCode: otpCode,
+        );
+    state = AsyncData(updated);
+    return updated;
+  }
+
+  Future<void> deleteAccount({
+    String? currentPassword,
+    String? reason,
+    String? feedback,
+  }) async {
+    await ref.read(authRepositoryProvider).deleteAccount(
+          currentPassword: currentPassword,
+          reason: reason,
+          feedback: feedback,
+        );
+    await _saveAuthProvider(null);
+  }
+
+  void finalizeDeletedAccountSignOut() {
+    state = const AsyncData(null);
   }
 
   Future<Patient> updateProfile({
@@ -183,6 +250,7 @@ class AuthController extends AsyncNotifier<Patient?> {
 
   Future<void> signOut() async {
     await ref.read(authRepositoryProvider).signOut();
+    await _saveAuthProvider(null);
     state = const AsyncData(null);
   }
 }

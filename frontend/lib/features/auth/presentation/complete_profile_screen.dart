@@ -9,6 +9,8 @@ import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
 import 'package:mediconnect/core/widgets/healora_logo.dart';
+import 'package:mediconnect/core/widgets/healora_date_picker.dart';
+import 'package:mediconnect/core/widgets/healora_phone_field.dart';
 import 'package:mediconnect/core/widgets/patient_avatar.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 
@@ -34,8 +36,6 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
   bool _isUploadingPhoto = false;
   bool _isSubmitting = false;
 
-  static const _indiaDialCode = '+91';
-
   static const _genderOptions = [
     'Female',
     'Male',
@@ -60,10 +60,7 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
     final patient = ref.read(authControllerProvider).value;
     if (patient != null) {
       _nameController.text = patient.fullName;
-      final existingPhone = patient.phone.trim();
-      _phoneController.text = existingPhone.startsWith(_indiaDialCode)
-          ? existingPhone.substring(_indiaDialCode.length).trim()
-          : existingPhone;
+      _phoneController.text = stripIndiaDialCode(patient.phone);
       _bloodGroup = _bloodGroups.contains(patient.bloodGroup)
           ? patient.bloodGroup
           : 'O+';
@@ -84,11 +81,13 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
 
   Future<void> _pickDob() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showHealoraDatePicker(
       context: context,
+      title: 'Select Date of Birth',
       initialDate: _dateOfBirth ?? DateTime(1995, 1, 1),
       firstDate: DateTime(1900),
       lastDate: now,
+      onClear: () => setState(() => _dateOfBirth = null),
     );
     if (picked != null && mounted) {
       setState(() => _dateOfBirth = picked);
@@ -266,9 +265,7 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
       final effectiveName =
           rawName.length >= 2 ? rawName : 'Alex Morgan';
       final rawPhone = _phoneController.text.trim();
-      final fullPhone = rawPhone.isEmpty
-          ? ''
-          : (rawPhone.startsWith('+') ? rawPhone : '$_indiaDialCode $rawPhone');
+      final fullPhone = formatIndiaPhone(rawPhone);
       final allergies = _allergiesController.text
           .split(',')
           .map((e) => e.trim())
@@ -544,56 +541,18 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                       },
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          key: const Key('completeProfileCountryCodeBadge'),
-                          height: 56,
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          decoration: BoxDecoration(
-                            color: surfaceColor,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: borderColor),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Text(
-                                '🇮🇳',
-                                style: TextStyle(fontSize: 16),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                _indiaDialCode,
-                                style: textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            key: const Key('completeProfilePhoneField'),
-                            controller: _phoneController,
-                            keyboardType: TextInputType.phone,
-                            decoration: const InputDecoration(
-                              labelText: 'Phone number (optional)',
-                              hintText: '98765 43210',
-                              prefixIcon: Icon(LucideIcons.phone, size: 18),
-                            ),
-                            validator: (v) {
-                              final s = v?.trim() ?? '';
-                              if (s.isNotEmpty && s.length < 7) {
-                                return 'Enter a valid phone number.';
-                              }
-                              return null;
-                            },
-                          ),
-                        ),
-                      ],
+                    HealoraPhoneField(
+                      badgeKey: const Key('completeProfileCountryCodeBadge'),
+                      fieldKey: const Key('completeProfilePhoneField'),
+                      controller: _phoneController,
+                      labelText: 'Phone number (optional)',
+                      validator: (v) {
+                        final s = v?.trim() ?? '';
+                        if (s.isNotEmpty && s.length < 7) {
+                          return 'Enter a valid phone number.';
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(

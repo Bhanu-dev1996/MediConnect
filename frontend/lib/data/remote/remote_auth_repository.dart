@@ -378,6 +378,86 @@ class RemoteAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    try {
+      await _client.dio.post<Map<String, dynamic>>(
+        '/auth/change-password',
+        data: {
+          'current_password': currentPassword,
+          'new_password': newPassword,
+        },
+      );
+    } on DioException catch (e) {
+      throw ApiClient.mapDioError(e);
+    }
+  }
+
+  @override
+  Future<void> requestEmailChange({
+    required String newEmail,
+    String? currentPassword,
+  }) async {
+    try {
+      await _client.dio.post<Map<String, dynamic>>(
+        '/auth/change-email/request',
+        data: {
+          'new_email': newEmail.trim(),
+          if (currentPassword != null && currentPassword.isNotEmpty)
+            'current_password': currentPassword,
+        },
+      );
+    } on DioException catch (e) {
+      throw ApiClient.mapDioError(e);
+    }
+  }
+
+  @override
+  Future<Patient> confirmEmailChange({
+    required String newEmail,
+    required String otpCode,
+  }) async {
+    try {
+      final response = await _client.dio.post<Map<String, dynamic>>(
+        '/auth/change-email/confirm',
+        data: {
+          'new_email': newEmail.trim(),
+          'otp_code': otpCode.trim(),
+        },
+      );
+      return patientFromJson(response.data!);
+    } on DioException catch (e) {
+      throw ApiClient.mapDioError(e);
+    }
+  }
+
+  @override
+  Future<void> deleteAccount({
+    String? currentPassword,
+    String? reason,
+    String? feedback,
+  }) async {
+    try {
+      await _client.dio.post<Map<String, dynamic>>(
+        '/auth/account/delete',
+        data: {
+          if (currentPassword != null && currentPassword.isNotEmpty)
+            'current_password': currentPassword,
+          if (reason != null && reason.isNotEmpty) 'reason': reason,
+          if (feedback != null && feedback.isNotEmpty) 'feedback': feedback,
+        },
+      );
+      await _tokenStorage.clearTokens();
+      final prefs = await _prefs();
+      await prefs.remove(_rememberKey);
+    } on DioException catch (e) {
+      throw ApiClient.mapDioError(e);
+    }
+  }
+
+  @override
   Future<Patient> updateProfile({
     required String fullName,
     required String phone,

@@ -7,9 +7,13 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
+import 'package:mediconnect/core/widgets/healora_date_picker.dart';
+import 'package:mediconnect/core/widgets/healora_phone_field.dart';
 import 'package:mediconnect/core/widgets/patient_avatar.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
+import 'package:mediconnect/features/profile/presentation/change_email_screen.dart';
+import 'package:mediconnect/features/profile/presentation/profile_photo_flow.dart';
 import 'package:mediconnect/features/profile/presentation/profile_sheets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -21,7 +25,6 @@ class EditProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
-  static const String _indiaDialCode = '+91';
   static const List<String> _genderOptions = [
     'Male',
     'Female',
@@ -64,10 +67,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   void _syncFromPatient() async {
     final patient = ref.read(authControllerProvider).value;
     if (patient == null) return;
-    final rawPhone = patient.phone.trim();
-    final strippedPhone = rawPhone.startsWith(_indiaDialCode)
-        ? rawPhone.substring(_indiaDialCode.length).trim()
-        : rawPhone;
+    final strippedPhone = stripIndiaDialCode(patient.phone);
     final resolvedGender = _genderOptions.contains(patient.gender)
         ? patient.gender!
         : 'Prefer not to say';
@@ -115,7 +115,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final discard = await showModalBottomSheet<bool>(
       context: context,
-      showDragHandle: false,
+      showDragHandle: true,
       isScrollControlled: true,
       backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
       shape: const RoundedRectangleBorder(
@@ -123,87 +123,105 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       ),
       builder: (sheetCtx) {
         final primaryColor = isDark ? AppColors.secondary : AppColors.primary;
+        final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
         final textTheme = Theme.of(sheetCtx).textTheme;
         final subtleText = Theme.of(sheetCtx).colorScheme.onSurfaceVariant;
         return SafeArea(
           top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF3A2B12)
-                        : AppColors.warningBg,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(
-                    LucideIcons.triangleAlert,
-                    color: AppColors.warningText,
-                    size: 24,
-                  ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 22),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF3A2B12)
+                            : const Color(0xFFFEF7E6),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        LucideIcons.pencilOff,
+                        color: AppColors.warningText,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Discard unsaved changes?',
+                      textAlign: TextAlign.center,
+                      style: textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      "Your recent profile changes haven't been saved. Confirmed profile picture updates will remain saved.",
+                      textAlign: TextAlign.center,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: subtleText,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  'Discard unsaved changes?',
-                  textAlign: TextAlign.center,
-                  style: textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'You have unsaved changes. Are you sure you want to leave? Any unsaved edits will be lost.',
-                  textAlign: TextAlign.center,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: subtleText,
-                    height: 1.45,
-                  ),
-                ),
-                const SizedBox(height: 22),
-                Row(
+              ),
+              Divider(height: 1, color: borderColor.withValues(alpha: 0.6)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                child: Row(
                   children: [
                     Expanded(
                       child: FilledButton(
                         style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(48),
+                          minimumSize: const Size.fromHeight(50),
                           backgroundColor: primaryColor,
                           foregroundColor: isDark
                               ? AppColors.darkBackground
                               : Colors.white,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(14),
                           ),
                         ),
                         onPressed: () => Navigator.of(sheetCtx).pop(false),
-                        child: const Text('Keep Editing'),
+                        child: const Text(
+                          'Keep Editing',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: OutlinedButton(
                         style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(48),
+                          minimumSize: const Size.fromHeight(50),
                           foregroundColor: AppColors.error,
+                          backgroundColor: isDark
+                              ? const Color(0xFF3A181B)
+                              : const Color(0xFFFEF2F2),
                           side: BorderSide(
                             color: AppColors.error.withValues(alpha: 0.45),
                           ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(14),
                           ),
                         ),
                         onPressed: () => Navigator.of(sheetCtx).pop(true),
-                        child: const Text('Discard Changes'),
+                        child: const Text(
+                          'Discard Changes',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },
@@ -372,11 +390,13 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   }
 
   Future<void> _pickDob() async {
-    final picked = await showDatePicker(
+    final picked = await showHealoraDatePicker(
       context: context,
+      title: 'Select Date of Birth',
       initialDate: _dateOfBirth ?? DateTime(1995, 1, 1),
       firstDate: DateTime(1900),
       lastDate: DateTime.now(),
+      onClear: () => setState(() => _dateOfBirth = null),
     );
     if (picked != null && mounted) {
       setState(() => _dateOfBirth = picked);
@@ -476,6 +496,19 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     }
   }
 
+  Future<void> _showChangeEmailDialog(Patient patient) async {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      await router.push('/profile/settings/change-email');
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const ChangeEmailScreen(),
+        ),
+      );
+    }
+  }
+
   Future<void> _saveChanges(Patient patient) async {
     setState(() => _saveErrorMessage = null);
     if (!(_formKey.currentState?.validate() ?? false)) return;
@@ -484,9 +517,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     try {
       final fullName = _nameController.text.trim();
       final rawPhone = _phoneController.text.trim();
-      final fullPhone = rawPhone.isEmpty
-          ? ''
-          : (rawPhone.startsWith('+') ? rawPhone : '$_indiaDialCode $rawPhone');
+      final fullPhone = formatIndiaPhone(rawPhone);
 
       await ref.read(authControllerProvider.notifier).updateProfile(
             fullName: fullName,
@@ -564,17 +595,36 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_rounded),
-            onPressed: _handleExit,
+          centerTitle: true,
+          leadingWidth: 64,
+          leading: Padding(
+            padding: const EdgeInsets.only(left: 16, top: 6, bottom: 6),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: _handleExit,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: surfaceColor,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: borderColor),
+                ),
+                child: const Icon(Icons.arrow_back_rounded, size: 20),
+              ),
+            ),
           ),
-          title: const Text('Edit Profile'),
+          title: const Text(
+            'Edit Profile',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
           actions: [
             TextButton(
               onPressed: _isSaving ? null : _handleExit,
               child: Text(
                 'Cancel',
-                style: TextStyle(color: subtleText),
+                style: TextStyle(
+                  color: subtleText,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
@@ -643,14 +693,28 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           customBorder: const CircleBorder(),
                           onTap: (_isUploadingPhoto || _isSaving)
                               ? null
-                              : () => _openPhotoSheet(hasPhoto),
+                              : () => openProfilePhotoFlow(
+                                    context,
+                                    ref,
+                                    patient: patient,
+                                  ),
                           child: Stack(
                             children: [
-                              PatientAvatar(
-                                radius: 42,
-                                avatarUrl: patient.avatarUrl,
-                                previewBytes: _pendingAvatarBytes,
-                                fallbackInitials: initials,
+                              Container(
+                                padding: const EdgeInsets.all(2),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: primaryColor,
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: PatientAvatar(
+                                  radius: 40,
+                                  avatarUrl: patient.avatarUrl,
+                                  previewBytes: _pendingAvatarBytes,
+                                  fallbackInitials: initials,
+                                ),
                               ),
                               if (_isUploadingPhoto)
                                 const Positioned.fill(
@@ -693,12 +757,16 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       Center(
                         child: TextButton(
                           onPressed: (_isUploadingPhoto || _isSaving)
                               ? null
-                              : () => _openPhotoSheet(hasPhoto),
+                              : () => openProfilePhotoFlow(
+                                    context,
+                                    ref,
+                                    patient: patient,
+                                  ),
                           child: Text(
                             _isUploadingPhoto
                                 ? 'Uploading Photo...'
@@ -710,35 +778,61 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       Text(
                         'Personal Information',
                         style: textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
+                      Text.rich(
+                        TextSpan(
+                          style: textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                          children: const [
+                            TextSpan(text: 'Full Name '),
+                            TextSpan(
+                              text: '*',
+                              style: TextStyle(color: AppColors.error),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
                       TextFormField(
                         key: const Key('editProfileNameField'),
                         controller: _nameController,
                         textInputAction: TextInputAction.next,
                         onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
-                          labelText: 'Full Name *',
+                          hintText: 'Enter your full name',
                           prefixIcon: Icon(LucideIcons.user, size: 18),
                         ),
                         validator: (v) => (v?.trim().length ?? 0) < 2
                             ? 'Please enter your full name.'
                             : null,
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'Date of Birth (Optional)',
-                            style: textTheme.labelMedium?.copyWith(
-                              color: subtleText,
+                          Text.rich(
+                            TextSpan(
+                              style: textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                              children: [
+                                const TextSpan(text: 'Date of Birth '),
+                                TextSpan(
+                                  text: '(Optional)',
+                                  style: TextStyle(
+                                    color: subtleText,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           if (_dateOfBirth != null)
@@ -755,7 +849,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: primaryColor,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
@@ -774,18 +868,35 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           child: Text(
                             _dateOfBirth == null
                                 ? 'Select date of birth'
-                                : DateFormat('d MMMM y').format(_dateOfBirth!),
+                                : DateFormat('d MMM y').format(_dateOfBirth!),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
+                      Text.rich(
+                        TextSpan(
+                          style: textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                          children: [
+                            const TextSpan(text: 'Gender '),
+                            TextSpan(
+                              text: '(Optional)',
+                              style: TextStyle(
+                                color: subtleText,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
                       InkWell(
                         key: const Key('editProfileGenderField'),
                         onTap: _openGenderSheet,
                         borderRadius: BorderRadius.circular(12),
                         child: InputDecorator(
                           decoration: const InputDecoration(
-                            labelText: 'Gender (Optional)',
                             prefixIcon: Icon(LucideIcons.users, size: 18),
                             suffixIcon: Icon(Icons.keyboard_arrow_down_rounded),
                           ),
@@ -799,14 +910,53 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Email Address',
+                            style: textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                patient.isEmailVerified
+                                    ? Icons.check_circle_outline_rounded
+                                    : Icons.pending_outlined,
+                                size: 14,
+                                color: patient.isEmailVerified
+                                    ? AppColors.successText
+                                    : AppColors.warningText,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                patient.isEmailVerified ? 'Verified' : 'Pending',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: patient.isEmailVerified
+                                      ? AppColors.successText
+                                      : AppColors.warningText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,
-                          vertical: 12,
+                          vertical: 14,
                         ),
                         decoration: BoxDecoration(
-                          color: surfaceColor,
+                          color: isDark
+                              ? AppColors.darkSurface
+                              : const Color(0xFFF8FAFC),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: borderColor),
                         ),
@@ -824,91 +974,98 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                 ),
                               ),
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: patient.isEmailVerified
-                                    ? (isDark
-                                        ? const Color(0xFF143524)
-                                        : AppColors.successBg)
-                                    : AppColors.warningBg,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                patient.isEmailVerified ? 'Verified' : 'Pending',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: patient.isEmailVerified
-                                      ? AppColors.successText
-                                      : AppColors.warningText,
-                                ),
-                              ),
+                            const SizedBox(width: 8),
+                            Icon(
+                              LucideIcons.lock,
+                              size: 16,
+                              color: subtleText,
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 6),
                       Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Container(
-                            height: 56,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            decoration: BoxDecoration(
-                              color: surfaceColor,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: borderColor),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Text(
-                                  '🇮🇳',
-                                  style: TextStyle(fontSize: 16),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  _indiaDialCode,
-                                  style: textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
+                          Expanded(
+                            child: Text(
+                              'For account security, email changes require a separate verification process.',
+                              style: textTheme.labelSmall?.copyWith(
+                                color: subtleText,
+                                height: 1.35,
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextFormField(
-                              key: const Key('editProfilePhoneField'),
-                              controller: _phoneController,
-                              keyboardType: TextInputType.phone,
-                              onChanged: (_) => setState(() {}),
-                              decoration: const InputDecoration(
-                                labelText: 'Phone Number (Optional)',
-                                hintText: '98765 43210',
-                                prefixIcon: Icon(LucideIcons.phone, size: 18),
+                          const SizedBox(width: 8),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 4,
                               ),
-                              validator: (v) {
-                                final s = v?.trim() ?? '';
-                                if (s.isNotEmpty && s.length < 7) {
-                                  return 'Please enter a valid phone number.';
-                                }
-                                return null;
-                              },
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => _showChangeEmailDialog(patient),
+                            child: Text(
+                              'Change Email',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: primaryColor,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 14),
-                      Text(
-                        'Preferred Contact Method (Optional)',
-                        style: textTheme.labelMedium?.copyWith(
-                          color: subtleText,
-                          fontWeight: FontWeight.w600,
+                      Text.rich(
+                        TextSpan(
+                          style: textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                          children: [
+                            const TextSpan(text: 'Phone Number '),
+                            TextSpan(
+                              text: '(Optional)',
+                              style: TextStyle(
+                                color: subtleText,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      HealoraPhoneField(
+                        badgeKey: const Key('editProfileCountryCodeBadge'),
+                        fieldKey: const Key('editProfilePhoneField'),
+                        controller: _phoneController,
+                        onChanged: (_) => setState(() {}),
+                        validator: (v) {
+                          final s = v?.trim() ?? '';
+                          if (s.isNotEmpty && s.length < 7) {
+                            return 'Enter a valid phone number.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      Text.rich(
+                        TextSpan(
+                          style: textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                          children: [
+                            const TextSpan(text: 'Preferred Contact Method '),
+                            TextSpan(
+                              text: '(Optional)',
+                              style: TextStyle(
+                                color: subtleText,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -937,12 +1094,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       ),
                       const SizedBox(height: 18),
                       Container(
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: isDark
-                              ? const Color(0xFF0E3E3A)
-                              : const Color(0xFFE6F7F4),
-                          borderRadius: BorderRadius.circular(14),
+                          color: surfaceColor,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: borderColor),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -956,36 +1112,34 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
-                                  'Account Security',
-                                  style: textTheme.labelLarge?.copyWith(
-                                    color: primaryColor,
+                                  'Account security',
+                                  style: textTheme.titleSmall?.copyWith(
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 6),
                             Text(
-                              'You can manage your password and session security settings in Account & Security.',
+                              'Your password and registered email can be managed separately in Account & Security.',
                               style: textTheme.bodySmall?.copyWith(
                                 color: subtleText,
                                 height: 1.4,
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            OutlinedButton(
-                              style: OutlinedButton.styleFrom(
+                            const SizedBox(height: 12),
+                            TextButton(
+                              style: TextButton.styleFrom(
                                 foregroundColor: primaryColor,
-                                backgroundColor: surfaceColor,
-                                side: BorderSide(color: borderColor),
+                                backgroundColor: isDark
+                                    ? const Color(0xFF0E3E3A)
+                                    : const Color(0xFFD6F5EE),
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
+                                  horizontal: 16,
+                                  vertical: 11,
                                 ),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
                               ),
                               onPressed: () => showAccountSecuritySheet(
@@ -996,7 +1150,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                               child: const Text(
                                 'Manage Account Security',
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 12.5,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -1004,18 +1158,18 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       Row(
                         children: [
                           Icon(
                             LucideIcons.shieldCheck,
-                            size: 15,
-                            color: subtleText,
+                            size: 16,
+                            color: primaryColor,
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Your personal details are kept private and protected.',
+                              'You control the personal information you choose to share.',
                               style: textTheme.labelSmall?.copyWith(
                                 color: subtleText,
                               ),
@@ -1121,7 +1275,7 @@ class _ContactMethodOption extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
         decoration: BoxDecoration(
           color: selected ? selectedBg : surfaceColor,
           borderRadius: BorderRadius.circular(12),
@@ -1130,27 +1284,25 @@ class _ContactMethodOption extends StatelessWidget {
             width: selected ? 1.5 : 1,
           ),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
               icon,
-              size: 15,
+              size: 17,
               color: selected
                   ? primaryColor
                   : Theme.of(context).colorScheme.onSurfaceVariant,
             ),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                  color: selected ? primaryColor : null,
-                ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: selected ? primaryColor : null,
               ),
             ),
           ],

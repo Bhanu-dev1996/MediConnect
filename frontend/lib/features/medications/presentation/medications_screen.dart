@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
+import 'package:mediconnect/core/widgets/app_switch.dart';
 import 'package:mediconnect/core/widgets/async_value_view.dart';
 import 'package:mediconnect/core/widgets/empty_state_view.dart';
 import 'package:mediconnect/core/widgets/status_badge.dart';
@@ -119,8 +120,8 @@ class MedicationsScreen extends ConsumerWidget {
                                     color: AppColors.textSecondary,
                                   ),
                                 ),
-                                Switch(
-                                  key: Key('medReminderSwitch_${item.id}'),
+                                AppSwitch(
+                                  switchKey: Key('medReminderSwitch_${item.id}'),
                                   value: item.reminderEnabled,
                                   onChanged: (_) => ref
                                       .read(medicationsControllerProvider

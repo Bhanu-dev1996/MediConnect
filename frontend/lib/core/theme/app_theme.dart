@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AppColors {
   AppColors._();
@@ -55,6 +56,87 @@ class ThemeModeController extends Notifier<ThemeMode> {
 
   void toggleDarkMode(bool isDark) {
     state = isDark ? ThemeMode.dark : ThemeMode.light;
+  }
+}
+
+enum AppTextScale {
+  defaultScale(1.0, 'Default', '1.0x'),
+  large(1.1, 'Large', '1.1x'),
+  extraLarge(1.2, 'Extra Large', '1.2x');
+
+  const AppTextScale(this.factor, this.label, this.badge);
+
+  final double factor;
+  final String label;
+  final String badge;
+}
+
+class DisplayPreferences {
+  const DisplayPreferences({
+    this.textScale = AppTextScale.defaultScale,
+    this.reduceMotion = false,
+  });
+
+  final AppTextScale textScale;
+  final bool reduceMotion;
+
+  DisplayPreferences copyWith({
+    AppTextScale? textScale,
+    bool? reduceMotion,
+  }) {
+    return DisplayPreferences(
+      textScale: textScale ?? this.textScale,
+      reduceMotion: reduceMotion ?? this.reduceMotion,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is DisplayPreferences &&
+        other.textScale == textScale &&
+        other.reduceMotion == reduceMotion;
+  }
+
+  @override
+  int get hashCode => Object.hash(textScale, reduceMotion);
+}
+
+final displayPreferencesProvider =
+    NotifierProvider<DisplayPreferencesController, DisplayPreferences>(
+  DisplayPreferencesController.new,
+);
+
+class DisplayPreferencesController extends Notifier<DisplayPreferences> {
+  static const String _textScaleKey = 'healora_text_scale';
+  static const String _reduceMotionKey = 'healora_reduce_motion';
+
+  @override
+  DisplayPreferences build() => const DisplayPreferences();
+
+  Future<void> loadFromPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final scaleName = prefs.getString(_textScaleKey);
+      final scale = AppTextScale.values.firstWhere(
+        (s) => s.name == scaleName,
+        orElse: () => AppTextScale.defaultScale,
+      );
+      final reduceMotion = prefs.getBool(_reduceMotionKey) ?? false;
+      state = DisplayPreferences(textScale: scale, reduceMotion: reduceMotion);
+    } catch (_) {
+      // Preserve defaults if local storage is unavailable.
+    }
+  }
+
+  Future<void> savePreferences({
+    required AppTextScale textScale,
+    required bool reduceMotion,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_textScaleKey, textScale.name);
+    await prefs.setBool(_reduceMotionKey, reduceMotion);
+    state = DisplayPreferences(textScale: textScale, reduceMotion: reduceMotion);
   }
 }
 
@@ -170,6 +252,28 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(999),
         ),
+      ),
+      switchTheme: SwitchThemeData(
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        trackOutlineWidth: const WidgetStatePropertyAll(1.2),
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return isDark ? AppColors.darkBackground : Colors.white;
+          }
+          return isDark ? AppColors.darkTextSecondary : const Color(0xFF64748B);
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return activePrimary;
+          }
+          return isDark ? AppColors.darkSurfaceAlt : const Color(0xFFE2E8F0);
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return Colors.transparent;
+          }
+          return borderColor;
+        }),
       ),
     );
   }
