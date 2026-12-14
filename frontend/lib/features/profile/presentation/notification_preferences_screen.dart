@@ -62,12 +62,17 @@ class _NotificationPreferencesScreenState
               .get<Map<String, dynamic>>('/preferences');
           final data = res.data;
           if (data != null) {
+            final nested = data['notification_preferences'];
+            if (nested is Map<String, dynamic> && nested.isNotEmpty) {
+              loaded = NotificationPreferencesData.fromJson(nested);
+            }
             loaded = loaded.copyWith(
               appointmentReminders: (data['appointment_reminders'] as bool?) ??
                   loaded.appointmentReminders,
               medicationReminders: (data['medication_reminders'] as bool?) ??
                   loaded.medicationReminders,
             );
+            await saveLocalNotificationPreferences(loaded);
           }
         } on DioException catch (e) {
           offline = e.type == DioExceptionType.connectionError ||
@@ -129,6 +134,7 @@ class _NotificationPreferencesScreenState
             data: {
               'appointment_reminders': _draft.appointmentReminders,
               'medication_reminders': _draft.medicationReminders,
+              'notification_preferences': _draft.toJson(),
             },
           );
         } on DioException catch (e) {

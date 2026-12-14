@@ -44,12 +44,6 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
     }
   }
 
-  Future<void> _updatePreferredContact(String value, String userId) async {
-    setState(() => _preferredContact = value);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('healora_preferred_contact_$userId', value);
-  }
-
   Future<void> _openEditProfile() async {
     await context.push('/profile/edit');
     await _loadPreferredContact();
@@ -63,6 +57,28 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
       age--;
     }
     return age < 0 ? 0 : age;
+  }
+
+  String _maskPhoneNumber(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return trimmed;
+    final digitsOnly = trimmed.replaceAll(RegExp(r'\D'), '');
+    if (digitsOnly.length <= 4) {
+      return '•' * trimmed.length;
+    }
+    if (trimmed.startsWith('+91') && digitsOnly.length >= 10) {
+      final local = digitsOnly.substring(digitsOnly.length - 10);
+      return '+91 ${'•' * 6}${local.substring(6)}';
+    }
+    final last4 = digitsOnly.substring(digitsOnly.length - 4);
+    final ccMatch = RegExp(r'^(\+\d{1,3})\s*').firstMatch(trimmed);
+    if (ccMatch != null) {
+      final cc = ccMatch.group(1)!;
+      final restLen = (digitsOnly.length - cc.length + 1 - 4).clamp(2, 8);
+      return '$cc ${'•' * restLen}$last4';
+    }
+    final maskLen = (digitsOnly.length - 4).clamp(2, 8);
+    return '${'•' * maskLen}$last4';
   }
 
   Future<void> _openPhotoOptions(Patient patient) async {
@@ -201,50 +217,6 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
     }
   }
 
-  Future<void> _showPreferredContactPicker(String userId) async {
-    final chosen = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetCtx) {
-        final primaryColor = Theme.of(sheetCtx).colorScheme.primary;
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Preferred Contact Method',
-                  style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
-                const SizedBox(height: 8),
-                for (final method in const ['Email', 'Phone'])
-                  ListTile(
-                    leading: Icon(
-                      method == 'Email' ? LucideIcons.mail : LucideIcons.phone,
-                      color: primaryColor,
-                    ),
-                    title: Text(method),
-                    trailing: _preferredContact == method
-                        ? Icon(Icons.check_rounded, color: primaryColor)
-                        : null,
-                    onTap: () => Navigator.of(sheetCtx).pop(method),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    if (chosen != null && mounted) {
-      await _updatePreferredContact(chosen, userId);
-    }
-  }
-
   Future<void> _showChangeEmailInfo(Patient patient) async {
     final router = GoRouter.maybeOf(context);
     if (router != null) {
@@ -256,6 +228,52 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
         ),
       );
     }
+  }
+
+  PreferredSizeWidget _buildAppBar({
+    required bool isDark,
+    required Color surfaceColor,
+    required Color borderColor,
+    required TextTheme textTheme,
+  }) {
+    return AppBar(
+      centerTitle: true,
+      leadingWidth: 68,
+      leading: Center(
+        child: Padding(
+          padding: const EdgeInsets.only(left: 16),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => Navigator.of(context).pop(),
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: surfaceColor,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: borderColor),
+                boxShadow: isDark
+                    ? null
+                    : [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.04),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+              ),
+              child: const Icon(Icons.arrow_back_rounded, size: 19),
+            ),
+          ),
+        ),
+      ),
+      title: Text(
+        'Personal Details',
+        style: textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
   }
 
   @override
@@ -271,7 +289,12 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
 
     if (authState.isLoading && patient == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Personal Details')),
+        appBar: _buildAppBar(
+          isDark: isDark,
+          surfaceColor: surfaceColor,
+          borderColor: borderColor,
+          textTheme: textTheme,
+        ),
         body: _PersonalDetailsSkeleton(
           isDark: isDark,
           surfaceColor: surfaceColor,
@@ -282,7 +305,12 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
 
     if (patient == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Personal Details')),
+        appBar: _buildAppBar(
+          isDark: isDark,
+          surfaceColor: surfaceColor,
+          borderColor: borderColor,
+          textTheme: textTheme,
+        ),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -407,13 +435,12 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
           label: 'Phone Number',
           value: patient.phone.trim().isEmpty
               ? 'Not added yet'
-              : patient.phone.trim(),
+              : _maskPhoneNumber(patient.phone),
         ),
         _DetailRowData(
           icon: LucideIcons.messageSquare,
           label: 'Preferred Contact Method',
           value: _preferredContact,
-          onTap: () => _showPreferredContactPicker(patient.id),
         ),
       ],
     );
@@ -443,8 +470,11 @@ class _PersonalDetailsScreenState extends ConsumerState<PersonalDetailsScreen> {
     );
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Personal Details'),
+      appBar: _buildAppBar(
+        isDark: isDark,
+        surfaceColor: surfaceColor,
+        borderColor: borderColor,
+        textTheme: textTheme,
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {

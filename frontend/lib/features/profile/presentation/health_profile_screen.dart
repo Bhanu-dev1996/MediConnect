@@ -6,9 +6,11 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/profile/presentation/edit_health_profile_screen.dart';
+import 'package:mediconnect/features/profile/presentation/emergency_contacts_data.dart';
 import 'package:mediconnect/features/profile/presentation/health_profile_data.dart';
 import 'package:mediconnect/features/profile/presentation/profile_sheets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -34,7 +36,14 @@ class _HealthProfileScreenState extends ConsumerState<HealthProfileScreen> {
   Future<void> _loadData() async {
     final patient = ref.read(authControllerProvider).value;
     if (patient == null) return;
-    final loaded = await HealthProfileData.loadForUser(patient.id);
+    var loaded = await HealthProfileData.loadForUser(patient.id);
+    if (!kUseMockData) {
+      try {
+        final remote =
+            await ref.read(phase3ApiServiceProvider).fetchHealthProfile();
+        loaded = await HealthProfileData.saveForUser(patient.id, remote.data);
+      } catch (_) {}
+    }
     _data = loaded;
     await _refreshEmergencyCount(patient.id);
     if (mounted) setState(() {});
@@ -44,6 +53,17 @@ class _HealthProfileScreenState extends ConsumerState<HealthProfileScreen> {
     String userId, [
     SharedPreferences? existingPrefs,
   ]) async {
+    if (!kUseMockData) {
+      try {
+        final contacts =
+            await ref.read(phase3ApiServiceProvider).fetchEmergencyContacts();
+        await EmergencyContactItem.saveForUser(userId, contacts);
+        if (mounted) {
+          setState(() => _emergencyCount = contacts.length);
+        }
+        return;
+      } catch (_) {}
+    }
     final prefs = existingPrefs ?? await SharedPreferences.getInstance();
     final raw = prefs.getString('healora_emergency_contacts_$userId');
     var count = 0;
@@ -300,42 +320,12 @@ class _HealthProfileScreenState extends ConsumerState<HealthProfileScreen> {
                           color: Colors.white.withValues(alpha: 0.2),
                         ),
                         const SizedBox(height: 12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Last updated: $updatedLabel',
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 11.5,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                foregroundColor: const Color(0xFF065F5B),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 8,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                              ),
-                              onPressed: () =>
-                                  _openEditHealthProfile('basic'),
-                              child: const Text(
-                                'Edit Profile',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
+                        Text(
+                          'Last updated: $updatedLabel',
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11.5,
+                          ),
                         ),
                       ],
                     ),

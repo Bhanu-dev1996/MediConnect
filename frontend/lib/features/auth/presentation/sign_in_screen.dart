@@ -20,7 +20,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   final _passwordController = TextEditingController();
 
   bool _obscurePassword = true;
-  bool _rememberMe = false;
+  bool _rememberMe = true;
   bool _isSubmitting = false;
   bool _hasAttemptedSubmit = false;
   String? _errorMessage;

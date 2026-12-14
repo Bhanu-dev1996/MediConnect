@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/profile/presentation/add_edit_address_screen.dart';
 import 'package:mediconnect/features/profile/presentation/addresses_data.dart';
@@ -42,7 +43,17 @@ class _ManageAddressesScreenState extends ConsumerState<ManageAddressesScreen> {
       _loadError = null;
     });
     try {
-      final list = await SavedAddressItem.loadForUser(_resolvedUserId);
+      List<SavedAddressItem> list;
+      if (!kUseMockData) {
+        try {
+          list = await ref.read(phase3ApiServiceProvider).fetchAddresses();
+          await SavedAddressItem.saveForUser(_resolvedUserId, list);
+        } catch (_) {
+          list = await SavedAddressItem.loadForUser(_resolvedUserId);
+        }
+      } else {
+        list = await SavedAddressItem.loadForUser(_resolvedUserId);
+      }
       if (mounted) {
         setState(() {
           _addresses = list;
@@ -64,6 +75,7 @@ class _ManageAddressesScreenState extends ConsumerState<ManageAddressesScreen> {
     List<SavedAddressItem> next,
     String message, {
     List<SavedAddressItem>? undoSnapshot,
+    SavedAddressItem? deletedAddress,
   }) async {
     try {
       await SavedAddressItem.saveForUser(_resolvedUserId, next);
@@ -81,6 +93,22 @@ class _ManageAddressesScreenState extends ConsumerState<ManageAddressesScreen> {
               ? SnackBarAction(
                   label: 'Undo',
                   onPressed: () async {
+                    if (!kUseMockData && deletedAddress != null) {
+                      try {
+                        await ref
+                            .read(phase3ApiServiceProvider)
+                            .createAddress(deletedAddress);
+                        final fresh = await ref
+                            .read(phase3ApiServiceProvider)
+                            .fetchAddresses();
+                        await SavedAddressItem.saveForUser(
+                          _resolvedUserId,
+                          fresh,
+                        );
+                        if (mounted) setState(() => _addresses = fresh);
+                        return;
+                      } catch (_) {}
+                    }
                     await SavedAddressItem.saveForUser(
                       _resolvedUserId,
                       undoSnapshot,
@@ -153,6 +181,19 @@ class _ManageAddressesScreenState extends ConsumerState<ManageAddressesScreen> {
       address: address,
     );
     if (!confirmed || !mounted) return;
+    if (!kUseMockData) {
+      try {
+        await ref.read(phase3ApiServiceProvider).setDefaultAddress(address.id);
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _actionError =
+                'Something went wrong while updating your default address.';
+          });
+        }
+        return;
+      }
+    }
     final prevSnapshot = List<SavedAddressItem>.from(_addresses);
     final next = [
       for (final a in _addresses) a.copyWith(isDefault: a.id == address.id),
@@ -171,6 +212,19 @@ class _ManageAddressesScreenState extends ConsumerState<ManageAddressesScreen> {
       addresses: _addresses,
     );
     if (chosenId == null || !mounted) return;
+    if (!kUseMockData) {
+      try {
+        await ref.read(phase3ApiServiceProvider).setDefaultAddress(chosenId);
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _actionError =
+                'Something went wrong while updating your default address.';
+          });
+        }
+        return;
+      }
+    }
     final prevSnapshot = List<SavedAddressItem>.from(_addresses);
     final chosen = _addresses.where((a) => a.id == chosenId).firstOrNull;
     final next = [
@@ -189,12 +243,26 @@ class _ManageAddressesScreenState extends ConsumerState<ManageAddressesScreen> {
       address: address,
     );
     if (!confirmed || !mounted) return;
+    if (!kUseMockData) {
+      try {
+        await ref.read(phase3ApiServiceProvider).deleteAddress(address.id);
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _actionError =
+                'Something went wrong while removing this address. Your saved list is still active.';
+          });
+        }
+        return;
+      }
+    }
     final prevSnapshot = List<SavedAddressItem>.from(_addresses);
     final next = _addresses.where((a) => a.id != address.id).toList();
     await _persistAndNotify(
       next,
       'Address removed',
       undoSnapshot: prevSnapshot,
+      deletedAddress: address,
     );
   }
 

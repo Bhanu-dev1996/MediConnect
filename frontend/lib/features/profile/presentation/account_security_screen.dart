@@ -6,6 +6,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/widgets/app_switch.dart';
 import 'package:mediconnect/core/widgets/patient_avatar.dart';
+import 'package:mediconnect/data/providers/repository_providers.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/profile/presentation/account_security_sheets.dart';
@@ -38,6 +40,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
   bool _showTotpNotice = false;
   bool _authCancelledBanner = false;
   String? _sessionErrorBanner;
+  List<Map<String, dynamic>> _recentActivity = const [];
 
   @override
   void initState() {
@@ -48,7 +51,27 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
   Future<void> _loadSecurityPrefs() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final timingName = prefs.getString(_autoLockTimingKey);
+      var appLock = prefs.getBool(_biometricLockKey) ?? false;
+      var timingName = prefs.getString(_autoLockTimingKey);
+      var activity = const <Map<String, dynamic>>[];
+      if (!kUseMockData) {
+        try {
+          final status =
+              await ref.read(phase3ApiServiceProvider).fetchAccountStatus();
+          if (status['app_lock_enabled'] is bool) {
+            appLock = status['app_lock_enabled'] as bool;
+            await prefs.setBool(_biometricLockKey, appLock);
+          }
+          if (status['auto_lock_timing'] is String) {
+            timingName = status['auto_lock_timing'] as String;
+            await prefs.setString(_autoLockTimingKey, timingName);
+          }
+          final rawActivity = status['recent_activity'];
+          if (rawActivity is List) {
+            activity = rawActivity.whereType<Map<String, dynamic>>().toList();
+          }
+        } catch (_) {}
+      }
       final timing = AutoLockTiming.values.firstWhere(
         (t) => t.name == timingName,
         orElse: () => AutoLockTiming.immediately,
@@ -56,8 +79,9 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
       if (!mounted) return;
       setState(() {
         _isGoogleSignIn = prefs.getString(_authProviderKey) == 'google';
-        _biometricLock = prefs.getBool(_biometricLockKey) ?? false;
+        _biometricLock = appLock;
         _autoLockTiming = timing;
+        _recentActivity = activity;
         _isLoadingPrefs = false;
       });
     } catch (_) {
@@ -106,6 +130,22 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_biometricLockKey, enable);
+    if (!kUseMockData) {
+      try {
+        await ref
+            .read(phase3ApiServiceProvider)
+            .updatePreferences({'app_lock_enabled': enable});
+        final status =
+            await ref.read(phase3ApiServiceProvider).fetchAccountStatus();
+        final rawActivity = status['recent_activity'];
+        if (rawActivity is List && mounted) {
+          setState(() {
+            _recentActivity =
+                rawActivity.whereType<Map<String, dynamic>>().toList();
+          });
+        }
+      } catch (_) {}
+    }
     if (mounted) {
       setState(() => _biometricLock = enable);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -128,6 +168,13 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
     if (chosen == null || !mounted) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_autoLockTimingKey, chosen.name);
+    if (!kUseMockData) {
+      try {
+        await ref
+            .read(phase3ApiServiceProvider)
+            .updatePreferences({'auto_lock_timing': chosen.name});
+      } catch (_) {}
+    }
     if (mounted) setState(() => _autoLockTiming = chosen);
   }
 
@@ -162,6 +209,34 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
     setState(() => _sessionErrorBanner = null);
     final confirmed = await showSignOutOtherSessionsSheet(context);
     if (!confirmed || !mounted) return;
+    if (!kUseMockData) {
+      try {
+        final newToken =
+            await ref.read(phase3ApiServiceProvider).revokeOtherSessions();
+        if (newToken.isNotEmpty) {
+          await ref.read(tokenStorageProvider).saveAccessToken(newToken);
+        }
+        try {
+          final status =
+              await ref.read(phase3ApiServiceProvider).fetchAccountStatus();
+          final rawActivity = status['recent_activity'];
+          if (rawActivity is List && mounted) {
+            setState(() {
+              _recentActivity =
+                  rawActivity.whereType<Map<String, dynamic>>().toList();
+            });
+          }
+        } catch (_) {}
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _sessionErrorBanner =
+              "We couldn't sign out your other sessions right now. Please try again.";
+        });
+        return;
+      }
+    }
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Other signed-in sessions have been revoked.'),
@@ -172,6 +247,11 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
   Future<void> _handleSignOutEverywhere() async {
     final confirmed = await showSignOutEverywhereSheet(context);
     if (!confirmed || !mounted) return;
+    if (!kUseMockData) {
+      try {
+        await ref.read(phase3ApiServiceProvider).revokeAllSessions();
+      } catch (_) {}
+    }
     await ref.read(authControllerProvider.notifier).signOut();
   }
 
@@ -372,6 +452,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                   patient: patient,
                   isGoogleSignIn: _isGoogleSignIn,
                   biometricLockEnabled: _biometricLock,
+                  recentActivity: _recentActivity,
                 ),
               ),
               const SizedBox(height: 18),
@@ -485,6 +566,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                               patient: patient,
                               isGoogleSignIn: _isGoogleSignIn,
                               biometricLockEnabled: _biometricLock,
+                              recentActivity: _recentActivity,
                             ),
                           ),
                           const SizedBox(height: 16),

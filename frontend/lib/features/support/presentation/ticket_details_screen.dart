@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/support/presentation/contact_support_subscreens.dart';
@@ -90,6 +91,40 @@ class _TicketDetailsScreenState extends ConsumerState<TicketDetailsScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final lang = prefs.getString(_langPrefKey) ?? 'English';
+      if (!kUseMockData) {
+        try {
+          final detail = await ref
+              .read(phase3ApiServiceProvider)
+              .fetchSupportTicketDetail(widget.ticketId);
+          await recordSupportTicketLocally(detail.ticket);
+          if (detail.ticket.unreadReplies > 0) {
+            try {
+              await ref
+                  .read(phase3ApiServiceProvider)
+                  .patchSupportTicket(widget.ticketId, markRead: true);
+            } catch (_) {}
+          }
+          if (!mounted) return;
+          setState(() {
+            _language = lang;
+            _ticket = detail.ticket.copyWith(unreadReplies: 0);
+            _messages = detail.messages.isNotEmpty
+                ? detail.messages
+                : _buildInitialMessages(detail.ticket);
+            _activities = detail.activities.isNotEmpty
+                ? detail.activities
+                : _buildInitialActivities(detail.ticket);
+            if (detail.rating != null) {
+              _starRating = detail.rating!;
+              _ratingSubmitted = true;
+              _ratingCommentCtrl.text = detail.ratingComment;
+            }
+            _isLoading = false;
+          });
+          return;
+        } catch (_) {}
+      }
+
       final all = await loadRecentSupportTickets();
       RecentSupportRequest? found = widget.initialTicket;
       for (final t in all) {
@@ -341,7 +376,24 @@ class _TicketDetailsScreenState extends ConsumerState<TicketDetailsScreen> {
       ];
     });
 
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (!kUseMockData) {
+      try {
+        await ref.read(phase3ApiServiceProvider).replyToSupportTicket(
+          ticket.id,
+          body: pendingMsg.text,
+          attachments: [
+            if (firstAtt != null)
+              {
+                'name': firstAtt.name,
+                'sizeLabel': firstAtt.sizeLabel,
+                'isPdf': firstAtt.isPdf,
+              },
+          ],
+        );
+      } catch (_) {}
+    } else {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
     if (!mounted) return;
 
     final deliveredMsg = pendingMsg.copyWith(
@@ -397,6 +449,13 @@ class _TicketDetailsScreenState extends ConsumerState<TicketDetailsScreen> {
       case TicketOptionAction.markResolved:
         final ok = await showMarkTicketResolvedSheet(context);
         if (ok && mounted) {
+          if (!kUseMockData) {
+            try {
+              await ref
+                  .read(phase3ApiServiceProvider)
+                  .patchSupportTicket(ticket.id, status: 'Resolved');
+            } catch (_) {}
+          }
           final next = ticket.copyWith(
             status: 'Resolved',
             updatedAt: 'Just now',
@@ -418,6 +477,13 @@ class _TicketDetailsScreenState extends ConsumerState<TicketDetailsScreen> {
       case TicketOptionAction.closeTicket:
         final ok = await showCloseTicketConfirmSheet(context);
         if (ok && mounted) {
+          if (!kUseMockData) {
+            try {
+              await ref
+                  .read(phase3ApiServiceProvider)
+                  .patchSupportTicket(ticket.id, status: 'Closed');
+            } catch (_) {}
+          }
           final next = ticket.copyWith(
             status: 'Closed',
             updatedAt: 'Just now',
@@ -446,6 +512,15 @@ class _TicketDetailsScreenState extends ConsumerState<TicketDetailsScreen> {
     if (ticket == null) return;
     final reason = await showReopenTicketSheet(context);
     if (reason == null || !mounted) return;
+    if (!kUseMockData) {
+      try {
+        await ref.read(phase3ApiServiceProvider).patchSupportTicket(
+              ticket.id,
+              status: 'Open',
+              reason: reason,
+            );
+      } catch (_) {}
+    }
 
     final next = ticket.copyWith(
       status: 'Open',
@@ -912,7 +987,18 @@ class _TicketDetailsScreenState extends ConsumerState<TicketDetailsScreen> {
             primaryColor: primaryColor,
             subtleText: subtleText,
             onStarTap: (s) => setState(() => _starRating = s),
-            onSubmit: () => setState(() => _ratingSubmitted = true),
+            onSubmit: () async {
+              setState(() => _ratingSubmitted = true);
+              if (!kUseMockData) {
+                try {
+                  await ref.read(phase3ApiServiceProvider).patchSupportTicket(
+                        ticket.id,
+                        rating: _starRating,
+                        ratingComment: _ratingCommentCtrl.text.trim(),
+                      );
+                } catch (_) {}
+              }
+            },
           ),
         ],
       ],

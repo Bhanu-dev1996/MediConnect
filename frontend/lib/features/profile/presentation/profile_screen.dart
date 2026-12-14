@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/widgets/patient_avatar.dart';
 import 'package:mediconnect/data/providers/repository_providers.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/profile/presentation/emergency_contacts_screen.dart';
@@ -21,10 +22,24 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  int? _remoteCompletionPercent;
+
   @override
   void initState() {
     super.initState();
     _loadThemePreference();
+    _loadCompletionPercent();
+  }
+
+  Future<void> _loadCompletionPercent() async {
+    if (kUseMockData) return;
+    try {
+      final pct =
+          await ref.read(phase3ApiServiceProvider).fetchProfileCompletionPercent();
+      if (pct != null && mounted) {
+        setState(() => _remoteCompletionPercent = pct);
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadThemePreference() async {
@@ -114,7 +129,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       );
     }
 
-    final completionPercent = _computeCompletionPercent(patient);
+    final completionPercent =
+        _remoteCompletionPercent ?? _computeCompletionPercent(patient);
     final initials = patient.firstName.isNotEmpty
         ? patient.firstName.substring(0, 1).toUpperCase()
         : 'A';
@@ -285,20 +301,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   title: 'Payments & Transactions',
                   subtitle: 'Invoices and payment history',
                   onTap: () => context.push('/payments'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            _ProfileMenuGroup(
-              surfaceColor: surfaceColor,
-              borderColor: borderColor,
-              items: [
-                _ProfileMenuItem(
-                  key: const Key('profileOpenSettingsTile'),
-                  icon: LucideIcons.settings,
-                  title: 'Settings',
-                  subtitle: 'Notifications, appearance, security & support',
-                  onTap: _openSettings,
                 ),
               ],
             ),

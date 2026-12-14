@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/profile/presentation/language_sheets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -127,7 +128,25 @@ class _LanguageScreenState extends ConsumerState<LanguageScreen> {
   Future<void> _loadLanguage() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getString(_langPrefKey) ?? 'English';
+      var saved = prefs.getString(_langPrefKey) ?? 'English';
+      if (!kUseMockData) {
+        try {
+          final remote =
+              await ref.read(phase3ApiServiceProvider).fetchPreferences();
+          final code = remote['language_code'] as String?;
+          final mapped = switch (code) {
+            'te' => 'Telugu',
+            'hi' => 'Hindi',
+            'system' => _systemId,
+            'en' => 'English',
+            _ => null,
+          };
+          if (mapped != null) {
+            saved = mapped;
+            await prefs.setString(_langPrefKey, saved);
+          }
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() {
         _initialSelection = saved;
@@ -209,6 +228,19 @@ class _LanguageScreenState extends ConsumerState<LanguageScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_langPrefKey, _draftSelection);
+      if (!kUseMockData) {
+        final code = switch (_draftSelection) {
+          'Telugu' => 'te',
+          'Hindi' => 'hi',
+          _systemId => 'system',
+          _ => 'en',
+        };
+        try {
+          await ref
+              .read(phase3ApiServiceProvider)
+              .updatePreferences({'language_code': code});
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() {
         _initialSelection = _draftSelection;

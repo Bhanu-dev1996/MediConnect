@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/widgets/app_switch.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/profile/presentation/delete_account_screen.dart';
@@ -49,7 +50,18 @@ class _PrivacyDataScreenState extends ConsumerState<PrivacyDataScreen> {
   Future<void> _loadAll() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final privacyPrefs = await loadPrivacyPreferences();
+      var privacyPrefs = await loadPrivacyPreferences();
+      if (!kUseMockData) {
+        try {
+          final remote =
+              await ref.read(phase3ApiServiceProvider).fetchPreferences();
+          final rawPrivacy = remote['privacy_preferences'];
+          if (rawPrivacy is Map<String, dynamic> && rawPrivacy.isNotEmpty) {
+            privacyPrefs = PrivacyPreferencesData.fromJson(rawPrivacy);
+            await savePrivacyPreferences(privacyPrefs);
+          }
+        } catch (_) {}
+      }
       final savedCache =
           prefs.getDouble(PrivacyPreferencesData.cacheMbStorageKey);
       if (!mounted) return;
@@ -84,6 +96,11 @@ class _PrivacyDataScreenState extends ConsumerState<PrivacyDataScreen> {
     });
 
     try {
+      if (!kUseMockData) {
+        await ref.read(phase3ApiServiceProvider).updatePreferences({
+          'privacy_preferences': _draftPrefs.toJson(),
+        });
+      }
       await savePrivacyPreferences(_draftPrefs);
       final dateStr = DateFormat('d MMMM yyyy').format(DateTime.now());
       final changedEntries = <PrivacyPreferenceHistoryItem>[];

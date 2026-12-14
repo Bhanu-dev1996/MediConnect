@@ -2,6 +2,7 @@ import base64
 from datetime import datetime, timedelta, timezone
 import secrets
 from urllib.parse import quote
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 import httpx
@@ -25,12 +26,19 @@ from app.core.security import (
     verify_password,
 )
 from app.db.database import get_db
-from app.db.models import FamilyMemberRecord, Profile, UserPreference
+from app.db.models import (
+    FamilyMemberRecord,
+    PrivacyPreferenceHistoryRecord,
+    Profile,
+    SecurityActivityRecord,
+    UserPreference,
+)
 from app.db.seed import DEMO_USER_EMAIL
 from app.schemas.models import (
     AuthTokenResponse,
     ChangeEmailRequestPayload,
     ChangePasswordRequest,
+    ChangePasswordResponse,
     CompleteProfileRequest,
     ConfirmChangeEmailRequest,
     DeleteAccountRequest,
@@ -43,6 +51,7 @@ from app.schemas.models import (
     PatientProfileOut,
     PreferencesOut,
     PreferencesUpdateRequest,
+    RevokeSessionsOut,
     RegisterRequest,
     ResetPasswordRequest,
     VerifyEmailRequest,
@@ -151,7 +160,9 @@ async def register(
         sent = False
 
     return AuthTokenResponse(
-        access_token=create_access_token(user.id, user.email),
+        access_token=create_access_token(
+            user.id, user.email, token_version=user.token_version or 1
+        ),
         refresh_token=create_refresh_token(user.id, user.email),
         patient=await _build_profile_out(db, user),
         demo_otp=None if sent else otp,
@@ -179,7 +190,12 @@ async def login(
     )
     await db.commit()
     return AuthTokenResponse(
-        access_token=create_access_token(user.id, user.email, expires_delta=expires),
+        access_token=create_access_token(
+            user.id,
+            user.email,
+            expires_delta=expires,
+            token_version=user.token_version or 1,
+        ),
         refresh_token=create_refresh_token(user.id, user.email),
         patient=await _build_profile_out(db, user),
     )
@@ -196,7 +212,9 @@ async def demo_login(db: AsyncSession = Depends(get_db)) -> AuthTokenResponse:
             detail="Demo patient profile is not seeded.",
         )
     return AuthTokenResponse(
-        access_token=create_access_token(user.id, user.email),
+        access_token=create_access_token(
+            user.id, user.email, token_version=user.token_version or 1
+        ),
         refresh_token=create_refresh_token(user.id, user.email),
         patient=await _build_profile_out(db, user),
     )
@@ -301,7 +319,12 @@ async def google_sign_in(
         except EmailDeliveryError:
             pass
     return AuthTokenResponse(
-        access_token=create_access_token(user.id, user.email, expires_delta=timedelta(days=7)),
+        access_token=create_access_token(
+            user.id,
+            user.email,
+            expires_delta=timedelta(days=7),
+            token_version=user.token_version or 1,
+        ),
         refresh_token=create_refresh_token(user.id, user.email),
         patient=await _build_profile_out(db, user),
     )
@@ -320,6 +343,68 @@ async def logout(
         resource_id=current_user.id,
     )
     await db.commit()
+
+
+@router.post("/auth/sessions/revoke-others", response_model=RevokeSessionsOut)
+async def revoke_other_sessions(
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> RevokeSessionsOut:
+    current_user.token_version = (current_user.token_version or 1) + 1
+    db.add(
+        SecurityActivityRecord(
+            id=f"sec-{uuid4().hex[:10]}",
+            user_id=current_user.id,
+            event_type="sessions_revoked",
+            description="Signed out other active sessions",
+            device_label="Healora App",
+            platform_label="Verified Session",
+        )
+    )
+    await record_audit(
+        db,
+        user_id=current_user.id,
+        action="auth.sessions.revoke_others",
+        resource_type="profile",
+        resource_id=current_user.id,
+    )
+    await db.commit()
+    new_token = create_access_token(
+        current_user.id,
+        current_user.email,
+        token_version=current_user.token_version,
+    )
+    return RevokeSessionsOut(
+        message="Other signed-in sessions have been revoked.",
+        access_token=new_token,
+    )
+
+
+@router.post("/auth/sessions/revoke-all", response_model=MessageResponse)
+async def revoke_all_sessions(
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    current_user.token_version = (current_user.token_version or 1) + 1
+    db.add(
+        SecurityActivityRecord(
+            id=f"sec-{uuid4().hex[:10]}",
+            user_id=current_user.id,
+            event_type="sessions_revoked_all",
+            description="Signed out everywhere across all sessions",
+            device_label="Healora App",
+            platform_label="Verified Session",
+        )
+    )
+    await record_audit(
+        db,
+        user_id=current_user.id,
+        action="auth.sessions.revoke_all",
+        resource_type="profile",
+        resource_id=current_user.id,
+    )
+    await db.commit()
+    return MessageResponse(message="All sessions have been signed out.")
 
 
 @router.get("/auth/verification-status", response_model=PatientProfileOut)
@@ -504,13 +589,13 @@ async def reset_password(
     return MessageResponse(message="Password updated successfully.")
 
 
-@router.post("/auth/change-password", response_model=MessageResponse)
+@router.post("/auth/change-password", response_model=ChangePasswordResponse)
 async def change_password(
     payload: ChangePasswordRequest,
     request: Request,
     current_user: Profile = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> MessageResponse:
+) -> ChangePasswordResponse:
     if not verify_password(payload.current_password, current_user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -522,6 +607,19 @@ async def change_password(
             detail="New password must differ from the current password.",
         )
     current_user.password_hash = hash_password(payload.new_password)
+    fresh_token: str | None = None
+    if payload.sign_out_other_sessions:
+        current_user.token_version = (current_user.token_version or 1) + 1
+    db.add(
+        SecurityActivityRecord(
+            id=f"sec-{uuid4().hex[:10]}",
+            user_id=current_user.id,
+            event_type="password_changed",
+            description="Password updated",
+            device_label="Healora App",
+            platform_label="Verified Session",
+        )
+    )
     await record_audit(
         db,
         user_id=current_user.id,
@@ -530,6 +628,12 @@ async def change_password(
         resource_id=current_user.id,
     )
     await db.commit()
+    if payload.sign_out_other_sessions:
+        fresh_token = create_access_token(
+            current_user.id,
+            current_user.email,
+            token_version=current_user.token_version,
+        )
     ua = (request.headers.get("user-agent") or "").strip()
     device_label = ua[:48] if ua else "Healora App (Verified Session)"
     try:
@@ -540,7 +644,10 @@ async def change_password(
         )
     except EmailDeliveryError:
         pass
-    return MessageResponse(message="Password updated successfully.")
+    return ChangePasswordResponse(
+        message="Password updated successfully.",
+        access_token=fresh_token,
+    )
 
 
 _pending_email_changes: dict[str, tuple[str, str, int]] = {}
@@ -636,6 +743,16 @@ async def confirm_change_email(
 
     current_user.email = new_email
     current_user.is_email_verified = True
+    db.add(
+        SecurityActivityRecord(
+            id=f"sec-{uuid4().hex[:10]}",
+            user_id=current_user.id,
+            event_type="email_changed",
+            description=f"Registered email updated to {new_email}",
+            device_label="Healora App",
+            platform_label="Verified Session",
+        )
+    )
     await record_audit(
         db,
         user_id=current_user.id,
@@ -849,8 +966,16 @@ async def update_preferences(
 ) -> PreferencesOut:
     prefs = await db.get(UserPreference, current_user.id)
     if prefs is None:
-        prefs = UserPreference(user_id=current_user.id)
+        prefs = UserPreference(user_id=current_user.id, version=1)
         db.add(prefs)
+    else:
+        if payload.expected_version is not None and prefs.version != payload.expected_version:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Preferences were updated elsewhere. Please refresh and try again.",
+            )
+        prefs.version = (prefs.version or 1) + 1
+
     if payload.theme_mode is not None:
         prefs.theme_mode = payload.theme_mode
     if payload.selected_city is not None:
@@ -859,6 +984,63 @@ async def update_preferences(
         prefs.appointment_reminders = payload.appointment_reminders
     if payload.medication_reminders is not None:
         prefs.medication_reminders = payload.medication_reminders
+    if payload.text_scale is not None:
+        prefs.text_scale = payload.text_scale
+    if payload.reduce_motion is not None:
+        prefs.reduce_motion = payload.reduce_motion
+    if payload.language_code is not None:
+        prefs.language_code = payload.language_code
+    if payload.app_lock_enabled is not None:
+        if payload.app_lock_enabled != prefs.app_lock_enabled:
+            db.add(
+                SecurityActivityRecord(
+                    id=f"sec-{uuid4().hex[:10]}",
+                    user_id=current_user.id,
+                    event_type="app_lock_toggled",
+                    description="Biometric App Lock enabled"
+                    if payload.app_lock_enabled
+                    else "Biometric App Lock turned off",
+                )
+            )
+        prefs.app_lock_enabled = payload.app_lock_enabled
+    if payload.auto_lock_timing is not None:
+        prefs.auto_lock_timing = payload.auto_lock_timing
+
+    if payload.notification_preferences is not None:
+        merged_notif = dict(prefs.notification_preferences or {})
+        merged_notif.update(payload.notification_preferences)
+        prefs.notification_preferences = merged_notif
+        if "appointmentReminders" in merged_notif:
+            prefs.appointment_reminders = bool(merged_notif["appointmentReminders"])
+        if "medicationReminders" in merged_notif:
+            prefs.medication_reminders = bool(merged_notif["medicationReminders"])
+
+    if payload.privacy_preferences is not None:
+        old_privacy = dict(prefs.privacy_preferences or {})
+        merged_privacy = dict(old_privacy)
+        merged_privacy.update(payload.privacy_preferences)
+        prefs.privacy_preferences = merged_privacy
+        label_map = {
+            "optionalAnalytics": "Optional Usage Analytics",
+            "personalizedExperience": "Personalized Experience",
+            "diagnosticReports": "Optional Diagnostic Reports",
+        }
+        for key, label in label_map.items():
+            if key in payload.privacy_preferences:
+                new_val = bool(payload.privacy_preferences[key])
+                old_val = bool(old_privacy.get(key, False))
+                if new_val != old_val or key not in old_privacy:
+                    db.add(
+                        PrivacyPreferenceHistoryRecord(
+                            id=f"privh-{uuid4().hex[:10]}",
+                            user_id=current_user.id,
+                            preference_key=key,
+                            title=label,
+                            enabled=new_val,
+                            policy_version="Policy v2.1",
+                        )
+                    )
+
     await db.commit()
     await db.refresh(prefs)
     return PreferencesOut.model_validate(prefs)

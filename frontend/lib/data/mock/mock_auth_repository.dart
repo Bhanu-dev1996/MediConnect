@@ -273,6 +273,7 @@ class MockAuthRepository implements AuthRepository {
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,
+    bool signOutOtherSessions = true,
   }) async {
     if (delay > Duration.zero) await Future<void>.delayed(delay);
     if (currentPassword.length < 6) {

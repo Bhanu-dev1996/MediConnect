@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/widgets/app_switch.dart';
 import 'package:mediconnect/core/widgets/healora_phone_field.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/profile/presentation/addresses_data.dart';
 import 'package:mediconnect/features/profile/presentation/addresses_sheets.dart';
@@ -119,7 +120,13 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
   }
 
   Future<void> _initData() async {
-    final list = await SavedAddressItem.loadForUser(widget.userId);
+    var list = await SavedAddressItem.loadForUser(widget.userId);
+    if (!kUseMockData) {
+      try {
+        list = await ref.read(phase3ApiServiceProvider).fetchAddresses();
+        await SavedAddressItem.saveForUser(widget.userId, list);
+      } catch (_) {}
+    }
     if (!mounted) return;
     _allAddresses = list;
 
@@ -361,20 +368,31 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
         isDefault: _isDefault,
       );
 
+      var savedAddress = updated;
+      if (!kUseMockData) {
+        savedAddress = _isEditing
+            ? await ref
+                .read(phase3ApiServiceProvider)
+                .updateAddress(updated)
+            : await ref
+                .read(phase3ApiServiceProvider)
+                .createAddress(updated);
+      }
+
       final List<SavedAddressItem> nextList;
       if (_isEditing) {
         nextList = [
           for (final a in _allAddresses)
-            if (a.id == updated.id)
-              updated
+            if (a.id == savedAddress.id)
+              savedAddress
             else
-              updated.isDefault ? a.copyWith(isDefault: false) : a,
+              savedAddress.isDefault ? a.copyWith(isDefault: false) : a,
         ];
       } else {
         nextList = [
           for (final a in _allAddresses)
-            updated.isDefault ? a.copyWith(isDefault: false) : a,
-          updated,
+            savedAddress.isDefault ? a.copyWith(isDefault: false) : a,
+          savedAddress,
         ];
       }
 
@@ -402,6 +420,19 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
       address: existing,
     );
     if (!confirmed || !mounted) return;
+    if (!kUseMockData) {
+      try {
+        await ref.read(phase3ApiServiceProvider).deleteAddress(existing.id);
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _saveError =
+                "We couldn't remove this address right now. Please try again.";
+          });
+        }
+        return;
+      }
+    }
     final nextList = _allAddresses.where((a) => a.id != existing.id).toList();
     await SavedAddressItem.saveForUser(widget.userId, nextList);
     if (mounted) {
@@ -445,23 +476,6 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
         _isEditing ? 'Edit Address' : 'Add New Address',
         style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
       ),
-      actions: [
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: TextButton(
-              onPressed: _isSaving ? null : _handleCancel,
-              child: Text(
-                'Cancel',
-                style: TextStyle(
-                  color: subtleText,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
     );
 
     if (_loading) {

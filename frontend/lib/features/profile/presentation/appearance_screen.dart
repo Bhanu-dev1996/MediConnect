@@ -83,12 +83,21 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
             ThemeMode.dark => 'dark',
             ThemeMode.system => 'system',
           };
+          final scaleStr = switch (_draftDisplay.textScale) {
+            AppTextScale.defaultScale => 'default',
+            AppTextScale.large => 'large',
+            AppTextScale.extraLarge => 'larger',
+          };
           await ref
               .read(apiClientProvider)
               .dio
               .patch<Map<String, dynamic>>(
             '/preferences',
-            data: {'theme_mode': modeStr},
+            data: {
+              'theme_mode': modeStr,
+              'text_scale': scaleStr,
+              'reduce_motion': _draftDisplay.reduceMotion,
+            },
           );
         } catch (_) {
           // Local appearance change succeeds even if remote sync is offline.

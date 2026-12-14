@@ -40,6 +40,12 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authenticated user profile not found",
         )
+    token_tv = payload.get("tv", 1)
+    if int(token_tv) != int(user.token_version or 1):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired or revoked. Please sign in again.",
+        )
     return user
 
 

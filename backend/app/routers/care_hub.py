@@ -10,45 +10,14 @@ from app.db.models import (
     PaymentInvoiceRecord,
     PrescriptionRecord,
     Profile,
-    SupportTicketRecord,
 )
 from app.schemas.models import (
-    FaqItemOut,
     PaymentCheckoutCreate,
     PaymentInvoiceOut,
     PrescriptionOut,
-    SupportTicketCreate,
-    SupportTicketOut,
 )
 
-router = APIRouter(tags=["Phase 3: Prescriptions, Payments & Support"])
-
-_SHARED_FAQS: list[FaqItemOut] = [
-    FaqItemOut(
-        id="faq-1",
-        category="Appointments",
-        question="How do I reschedule or cancel a booked appointment?",
-        answer="Open Appointments, select your confirmed visit, and choose Reschedule or Cancel anytime before the slot starts.",
-    ),
-    FaqItemOut(
-        id="faq-2",
-        category="Video Visits",
-        question="Are video consultations live clinical services?",
-        answer="Healora simulates video rooms, pre-call device checks, and chat replies for demonstration only.",
-    ),
-    FaqItemOut(
-        id="faq-3",
-        category="Billing",
-        question="Do simulated payments charge my card or UPI?",
-        answer="No. All demo checkout methods (card, wallet, or pay at clinic) create sample invoices without processing real money.",
-    ),
-    FaqItemOut(
-        id="faq-4",
-        category="Records",
-        question="Can I edit or remove uploaded medical records?",
-        answer="Yes. Open any record in Medical Records and tap the edit icon or Delete inside Record Details.",
-    ),
-]
+router = APIRouter(tags=["Phase 3: Prescriptions & Payments"])
 
 
 def _rx_out(rec: PrescriptionRecord) -> PrescriptionOut:
@@ -173,31 +142,3 @@ async def process_checkout(
     await db.commit()
     await db.refresh(rec)
     return _invoice_out(rec)
-
-
-@router.get("/support/faqs", response_model=list[FaqItemOut])
-async def list_faqs() -> list[FaqItemOut]:
-    return _SHARED_FAQS
-
-
-@router.post(
-    "/support/tickets",
-    response_model=SupportTicketOut,
-    status_code=status.HTTP_201_CREATED,
-)
-async def submit_ticket(
-    payload: SupportTicketCreate,
-    current_user: Profile = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> SupportTicketOut:
-    rec = SupportTicketRecord(
-        id=f"sup-{uuid4().hex[:8]}",
-        user_id=current_user.id,
-        subject=payload.subject.strip(),
-        category=payload.category.strip(),
-        message=payload.message.strip(),
-    )
-    db.add(rec)
-    await db.commit()
-    await db.refresh(rec)
-    return SupportTicketOut.model_validate(rec)

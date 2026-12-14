@@ -11,6 +11,7 @@ import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/widgets/app_switch.dart';
 import 'package:mediconnect/data/providers/repository_providers.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/support/presentation/send_feedback_subscreens.dart';
@@ -250,15 +251,41 @@ class _SendFeedbackScreenState extends ConsumerState<SendFeedbackScreen> {
           ? _subjectCtrl.text.trim()
           : '${selectedType.title} - $modName';
 
-      final ticket = await ref.read(supportRepositoryProvider).submitTicket(
-            subject: subject,
-            category: 'Feedback',
-            message: body.toString().trim(),
-          );
+      String refId;
+      if (!kUseMockData) {
+        refId = await ref.read(phase3ApiServiceProvider).submitAppFeedback(
+              experienceRating:
+                  _experienceIndex == null ? null : _experienceIndex! + 1,
+              feedbackType: selectedType.title,
+              moduleName: modName,
+              subject: subject,
+              details: _detailsCtrl.text.trim(),
+              allowFollowUp: _allowFollowUpContact,
+              includeTechnicalInfo: _includeTechnicalInfo,
+              deviceInfo: _includeTechnicalInfo
+                  ? {
+                      'appVersion': '1.0.0 (104)',
+                      'os': _osLabel(),
+                      'locale': _localeTag(),
+                    }
+                  : const {},
+              screenshots: [
+                for (final s in _screenshots.where((e) => !e.hasError))
+                  {'name': s.name, 'sizeLabel': s.sizeLabel},
+              ],
+            );
+      } else {
+        final ticket = await ref.read(supportRepositoryProvider).submitTicket(
+              subject: subject,
+              category: 'Feedback',
+              message: body.toString().trim(),
+            );
+        refId = ticket.id.isNotEmpty ? ticket.id : 'HLR-FB-2026-000128';
+      }
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
-        _submittedRefId = ticket.id.isNotEmpty ? ticket.id : 'HLR-FB-2026-000128';
+        _submittedRefId = refId;
       });
     } on AppException catch (e) {
       if (!mounted) return;

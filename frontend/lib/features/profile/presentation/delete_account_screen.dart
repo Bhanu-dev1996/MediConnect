@@ -6,6 +6,7 @@ import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/widgets/patient_avatar.dart';
 import 'package:mediconnect/data/providers/repository_providers.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/profile/presentation/privacy_data_models.dart';
@@ -75,20 +76,46 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
       final prefs = await SharedPreferences.getInstance();
       final exports = await loadDataExports();
       var upcoming = 0;
-      try {
-        final patient = ref.read(authControllerProvider).value;
-        if (patient != null) {
-          final appts = await ref
-              .read(appointmentRepositoryProvider)
-              .fetchAppointments(patient.id);
-          upcoming = appts.where((a) => a.isUpcoming).length;
+      var hasRecentExport = exports.isNotEmpty;
+      var isGoogle = prefs.getString(_authProviderKey) == 'google';
+
+      if (!kUseMockData) {
+        try {
+          final summary = await ref
+              .read(phase3ApiServiceProvider)
+              .fetchAccountDeletionSummary();
+          upcoming =
+              (summary['upcoming_appointments_count'] as int?) ?? upcoming;
+          hasRecentExport =
+              (summary['has_recent_export'] as bool?) ?? hasRecentExport;
+          isGoogle = (summary['is_google_account'] as bool?) ?? isGoogle;
+        } catch (_) {
+          try {
+            final patient = ref.read(authControllerProvider).value;
+            if (patient != null) {
+              final appts = await ref
+                  .read(appointmentRepositoryProvider)
+                  .fetchAppointments(patient.id);
+              upcoming = appts.where((a) => a.isUpcoming).length;
+            }
+          } catch (_) {}
         }
-      } catch (_) {}
+      } else {
+        try {
+          final patient = ref.read(authControllerProvider).value;
+          if (patient != null) {
+            final appts = await ref
+                .read(appointmentRepositoryProvider)
+                .fetchAppointments(patient.id);
+            upcoming = appts.where((a) => a.isUpcoming).length;
+          }
+        } catch (_) {}
+      }
 
       if (!mounted) return;
       setState(() {
-        _isGoogleSignIn = prefs.getString(_authProviderKey) == 'google';
-        _hasRecentExport = exports.isNotEmpty;
+        _isGoogleSignIn = isGoogle;
+        _hasRecentExport = hasRecentExport;
         _upcomingAppointmentsCount = upcoming;
         _isLoadingPrefs = false;
       });
@@ -275,6 +302,17 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
               'The password you entered is incorrect. Please try again.';
         });
         return;
+      }
+      if (!kUseMockData) {
+        try {
+          await ref
+              .read(phase3ApiServiceProvider)
+              .authorizeAccountDeletion(currentPassword: pw);
+        } on AppException catch (e) {
+          if (!mounted) return;
+          setState(() => _verifyErrorText = e.message);
+          return;
+        }
       }
       _lastVerifiedPassword = pw;
     } else {

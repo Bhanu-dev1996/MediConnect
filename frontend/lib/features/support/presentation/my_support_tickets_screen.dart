@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/support/presentation/help_centre_data.dart';
 import 'package:mediconnect/features/support/presentation/my_support_tickets_subscreens.dart';
@@ -60,7 +61,14 @@ class _MySupportTicketsScreenState
     try {
       final prefs = await SharedPreferences.getInstance();
       final lang = prefs.getString(_langPrefKey) ?? 'English';
-      final loaded = await loadRecentSupportTickets();
+      var loaded = await loadRecentSupportTickets();
+      if (!kUseMockData) {
+        try {
+          loaded =
+              await ref.read(phase3ApiServiceProvider).fetchSupportTickets();
+          await saveAllSupportTicketsLocally(loaded);
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() {
         _language = lang;
@@ -77,7 +85,14 @@ class _MySupportTicketsScreenState
   }
 
   Future<void> _refreshTickets() async {
-    final loaded = await loadRecentSupportTickets();
+    var loaded = await loadRecentSupportTickets();
+    if (!kUseMockData) {
+      try {
+        loaded =
+            await ref.read(phase3ApiServiceProvider).fetchSupportTickets();
+        await saveAllSupportTicketsLocally(loaded);
+      } catch (_) {}
+    }
     if (!mounted) return;
     setState(() => _tickets = loaded);
   }

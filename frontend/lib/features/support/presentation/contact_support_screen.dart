@@ -11,6 +11,7 @@ import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/widgets/app_switch.dart';
 import 'package:mediconnect/data/providers/repository_providers.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/support/presentation/contact_support_subscreens.dart';
@@ -352,20 +353,50 @@ class _ContactSupportScreenState extends ConsumerState<ContactSupportScreen> {
         _uploadProgress = 0.92;
       });
 
-      final ticket = await ref.read(supportRepositoryProvider).submitTicket(
-            subject: _subjectCtrl.text.trim(),
-            category: cat.title,
-            message: messageBuffer.toString().trim(),
-          );
-
-      final localRecord = RecentSupportRequest(
-        id: ticket.id,
-        subject: ticket.subject,
-        status: 'Open',
-        updatedAt: DateFormat('d MMM yyyy, h:mm a').format(ticket.createdAt),
-        category: ticket.category,
-        message: ticket.message,
-      );
+      RecentSupportRequest localRecord;
+      if (!kUseMockData) {
+        localRecord =
+            await ref.read(phase3ApiServiceProvider).submitSupportTicket(
+          subject: _subjectCtrl.text.trim(),
+          category: cat.title,
+          message: messageBuffer.toString().trim(),
+          issueType: issue,
+          attachments: [
+            for (final att in validFiles)
+              {
+                'name': att.name,
+                'sizeLabel': '${att.extensionLabel} · ${att.formattedSize}',
+                'isPdf': att.extensionLabel.toUpperCase() == 'PDF',
+              },
+          ],
+          deviceInfo: _includeDeviceInfo
+              ? {
+                  'os': _osLabel(),
+                  'deviceModel': _deviceModelLabel(),
+                  'appVersion': 'v1.0.0+104',
+                  'locale': _localeTag(),
+                }
+              : const {},
+          idempotencyKey:
+              'sup-${cat.id}-${_subjectCtrl.text.trim().hashCode}',
+        );
+      } else {
+        final ticket = await ref.read(supportRepositoryProvider).submitTicket(
+              subject: _subjectCtrl.text.trim(),
+              category: cat.title,
+              message: messageBuffer.toString().trim(),
+            );
+        localRecord = RecentSupportRequest(
+          id: ticket.id,
+          subject: ticket.subject,
+          status: 'Open',
+          updatedAt: DateFormat('d MMM yyyy, h:mm a').format(ticket.createdAt),
+          category: ticket.category,
+          issueType: issue,
+          message: ticket.message,
+          attachmentCount: validFiles.length,
+        );
+      }
       await recordSupportTicketLocally(localRecord);
       if (!mounted) return;
       setState(() {

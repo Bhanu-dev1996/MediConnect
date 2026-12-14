@@ -43,6 +43,7 @@ class Profile(Base):
     is_profile_completed: Mapped[bool] = mapped_column(Boolean, default=False)
     verification_otp: Mapped[str | None] = mapped_column(String(16), nullable=True)
     recovery_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    token_version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
@@ -75,6 +76,14 @@ class UserPreference(Base):
     medication_reminders: Mapped[bool] = mapped_column(Boolean, default=True)
     recent_searches: Mapped[list[str]] = mapped_column(JSON, default=list)
     recent_quick_actions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    text_scale: Mapped[str] = mapped_column(String(16), default="default")
+    reduce_motion: Mapped[bool] = mapped_column(Boolean, default=False)
+    language_code: Mapped[str] = mapped_column(String(16), default="en")
+    app_lock_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    auto_lock_timing: Mapped[str] = mapped_column(String(32), default="immediately")
+    notification_preferences: Mapped[dict] = mapped_column(JSON, default=dict)
+    privacy_preferences: Mapped[dict] = mapped_column(JSON, default=dict)
+    version: Mapped[int] = mapped_column(Integer, default=1)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
     )
@@ -384,7 +393,372 @@ class SupportTicketRecord(Base):
     user_id: Mapped[str] = mapped_column(
         Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
     )
+    ticket_ref: Mapped[str | None] = mapped_column(String(40), nullable=True)
     subject: Mapped[str] = mapped_column(String(180))
     category: Mapped[str] = mapped_column(String(60))
+    issue_type: Mapped[str] = mapped_column(String(80), default="General Inquiry")
+    status: Mapped[str] = mapped_column(String(32), default="Open")
     message: Mapped[str] = mapped_column(Text)
+    last_snippet: Mapped[str] = mapped_column(Text, default="")
+    unread_replies: Mapped[int] = mapped_column(Integer, default=0)
+    attachment_count: Mapped[int] = mapped_column(Integer, default=0)
+    device_info: Mapped[dict] = mapped_column(JSON, default=dict)
+    rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rating_comment: Mapped[str] = mapped_column(Text, default="")
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+# ---------------- Phase 3: Health Profile, Contacts, Addresses, Privacy & Help ----------------
+
+
+class HealthProfileRecord(Base):
+    __tablename__ = "health_profiles"
+
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True
+    )
+    height_cm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    weight_kg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    allergy_reporting_status: Mapped[str] = mapped_column(String(24), default="not_provided")
+    conditions_reporting_status: Mapped[str] = mapped_column(String(24), default="not_provided")
+    surgeries_reporting_status: Mapped[str] = mapped_column(String(24), default="not_provided")
+    family_reporting_status: Mapped[str] = mapped_column(String(24), default="not_provided")
+    lifestyle_notes: Mapped[str] = mapped_column(Text, default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class PatientAllergyRecord(Base):
+    __tablename__ = "patient_allergies"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    allergen_name: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(60), default="Environmental")
+    reaction: Mapped[str] = mapped_column(String(200), default="Mild reaction")
+    severity: Mapped[str] = mapped_column(String(24), default="Mild")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class PatientConditionRecord(Base):
+    __tablename__ = "patient_conditions"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    condition_name: Mapped[str] = mapped_column(String(140))
+    reported_since: Mapped[str] = mapped_column(String(32), default="2024")
+    status: Mapped[str] = mapped_column(String(40), default="Ongoing")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class PatientSurgeryRecord(Base):
+    __tablename__ = "patient_surgical_history"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    procedure_name: Mapped[str] = mapped_column(String(160))
+    year: Mapped[str] = mapped_column(String(16), default="2020")
+    hospital: Mapped[str] = mapped_column(String(160), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class PatientFamilyHistoryRecord(Base):
+    __tablename__ = "patient_family_history"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    condition_name: Mapped[str] = mapped_column(String(140))
+    relationship: Mapped[str] = mapped_column(String(60), default="Parent")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class PatientLifestyleRecord(Base):
+    __tablename__ = "patient_lifestyle"
+
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True
+    )
+    physical_activity: Mapped[str] = mapped_column(String(80), default="Prefer not to say")
+    smoking_status: Mapped[str] = mapped_column(String(80), default="Prefer not to say")
+    alcohol_consumption: Mapped[str] = mapped_column(String(80), default="Prefer not to say")
+    dietary_preference: Mapped[str] = mapped_column(String(80), default="Prefer not to say")
+    average_sleep: Mapped[str] = mapped_column(String(80), default="Prefer not to say")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class EmergencyContactRecord(Base):
+    __tablename__ = "emergency_contacts"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    full_name: Mapped[str] = mapped_column(String(120))
+    relationship: Mapped[str] = mapped_column(String(60))
+    phone_primary: Mapped[str] = mapped_column(String(40))
+    phone_alternate: Mapped[str] = mapped_column(String(40), default="")
+    email: Mapped[str] = mapped_column(String(255), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class PatientAddressRecord(Base):
+    __tablename__ = "patient_addresses"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    label: Mapped[str] = mapped_column(String(60))
+    category: Mapped[str] = mapped_column(String(24), default="Home")
+    recipient_name: Mapped[str] = mapped_column(String(120), default="")
+    house_building: Mapped[str] = mapped_column(String(200))
+    street_road: Mapped[str] = mapped_column(String(200), default="")
+    area_locality: Mapped[str] = mapped_column(String(160), default="")
+    city: Mapped[str] = mapped_column(String(100))
+    state_name: Mapped[str] = mapped_column(String(100), default="")
+    country: Mapped[str] = mapped_column(String(80), default="India")
+    pincode: Mapped[str] = mapped_column(String(20))
+    landmark: Mapped[str] = mapped_column(String(160), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class PrivacyPreferenceHistoryRecord(Base):
+    __tablename__ = "privacy_preference_history"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    preference_key: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(140))
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    policy_version: Mapped[str] = mapped_column(String(32), default="Policy v2.1")
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class DataExportRequestRecord(Base):
+    __tablename__ = "data_export_requests"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    format: Mapped[str] = mapped_column(String(24), default="zip")
+    format_label: Mapped[str] = mapped_column(String(60), default="ZIP Archive")
+    categories: Mapped[list[str]] = mapped_column(JSON, default=list)
+    categories_count: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(24), default="ready")
+    size_label: Mapped[str] = mapped_column(String(32), default="1.2 MB")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    downloaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class AccountDeletionRequestRecord(Base):
+    __tablename__ = "account_deletion_requests"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    request_ref: Mapped[str] = mapped_column(String(40), index=True)
+    user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="completed")
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AccountDeletionStepRecord(Base):
+    __tablename__ = "account_deletion_steps"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    request_id: Mapped[str] = mapped_column(
+        String(48), ForeignKey("account_deletion_requests.id", ondelete="CASCADE"), index=True
+    )
+    step_key: Mapped[str] = mapped_column(String(60))
+    status: Mapped[str] = mapped_column(String(24), default="completed")
+    detail: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class SecurityActivityRecord(Base):
+    __tablename__ = "security_activity"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    event_type: Mapped[str] = mapped_column(String(64))
+    description: Mapped[str] = mapped_column(String(240))
+    device_label: Mapped[str] = mapped_column(String(120), default="Healora Client")
+    platform_label: Mapped[str] = mapped_column(String(80), default="Mobile / Web")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class HelpCategoryRecord(Base):
+    __tablename__ = "help_categories"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    subtitle: Mapped[str] = mapped_column(String(240), default="")
+    icon_name: Mapped[str] = mapped_column(String(48), default="helpCircle")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    translations: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class HelpArticleRecord(Base):
+    __tablename__ = "help_articles"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(96), unique=True, index=True)
+    category_id: Mapped[str] = mapped_column(
+        String(48), ForeignKey("help_categories.id", ondelete="CASCADE"), index=True
+    )
+    topic_label: Mapped[str] = mapped_column(String(120))
+    title: Mapped[str] = mapped_column(String(220))
+    summary: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    read_time: Mapped[str] = mapped_column(String(40), default="3 min read")
+    updated_label: Mapped[str] = mapped_column(String(40), default="14 Dec 2026")
+    content_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    is_popular: Mapped[bool] = mapped_column(Boolean, default=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class HelpFaqRecord(Base):
+    __tablename__ = "help_faqs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    category_id: Mapped[str] = mapped_column(String(48), index=True)
+    topic_label: Mapped[str] = mapped_column(String(120))
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    translations: Mapped[dict] = mapped_column(JSON, default=dict)
+    is_popular: Mapped[bool] = mapped_column(Boolean, default=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class HelpFaqFeedbackRecord(Base):
+    __tablename__ = "help_faq_feedback"
+    __table_args__ = (
+        UniqueConstraint("faq_id", "user_id", name="uq_help_faq_feedback_user"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    faq_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("help_faqs.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    helpful: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class HelpArticleFeedbackRecord(Base):
+    __tablename__ = "help_article_feedback"
+    __table_args__ = (
+        UniqueConstraint("article_id", "user_id", name="uq_help_article_feedback_user"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    article_id: Mapped[str] = mapped_column(String(64), index=True)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    helpful: Mapped[bool] = mapped_column(Boolean)
+    reasons: Mapped[list[str]] = mapped_column(JSON, default=list)
+    comment: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class SupportTicketMessageRecord(Base):
+    __tablename__ = "support_ticket_messages"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    ticket_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("support_tickets.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    sender: Mapped[str] = mapped_column(String(24), default="patient")
+    body: Mapped[str] = mapped_column(Text)
+    attachments: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    is_new: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class SupportTicketActivityRecord(Base):
+    __tablename__ = "support_ticket_activities"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    ticket_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("support_tickets.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(160))
+    subtitle: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class AppFeedbackRecord(Base):
+    __tablename__ = "app_feedback"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    feedback_ref: Mapped[str] = mapped_column(String(40), index=True)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    experience_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    feedback_type: Mapped[str] = mapped_column(String(64))
+    module_name: Mapped[str] = mapped_column(String(80), default="")
+    subject: Mapped[str] = mapped_column(String(180), default="")
+    details: Mapped[str] = mapped_column(Text)
+    allow_follow_up: Mapped[bool] = mapped_column(Boolean, default=False)
+    include_technical_info: Mapped[bool] = mapped_column(Boolean, default=False)
+    device_info: Mapped[dict] = mapped_column(JSON, default=dict)
+    screenshots: Mapped[list[dict]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

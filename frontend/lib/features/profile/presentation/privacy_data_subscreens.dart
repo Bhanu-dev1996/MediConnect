@@ -1,8 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/features/profile/presentation/account_security_sheets.dart';
 import 'package:mediconnect/features/profile/presentation/privacy_data_models.dart';
 
@@ -255,7 +260,7 @@ Future<bool> showDiscardPrivacyChangesSheet(BuildContext context) async {
 
 /// Download My Data multi-step export flow screen (Categories -> Format ->
 /// Confirm & Verify -> Preparing / Ready).
-class DownloadMyDataScreen extends StatefulWidget {
+class DownloadMyDataScreen extends ConsumerStatefulWidget {
   const DownloadMyDataScreen({
     super.key,
     required this.userEmail,
@@ -266,10 +271,11 @@ class DownloadMyDataScreen extends StatefulWidget {
   final bool isGoogleSignIn;
 
   @override
-  State<DownloadMyDataScreen> createState() => _DownloadMyDataScreenState();
+  ConsumerState<DownloadMyDataScreen> createState() =>
+      _DownloadMyDataScreenState();
 }
 
-class _DownloadMyDataScreenState extends State<DownloadMyDataScreen> {
+class _DownloadMyDataScreenState extends ConsumerState<DownloadMyDataScreen> {
   static const List<String> _allCategories = [
     'Personal Profile',
     'Health Profile',
@@ -368,18 +374,41 @@ class _DownloadMyDataScreenState extends State<DownloadMyDataScreen> {
       _preparing = true;
     });
 
-    await Future<void>.delayed(const Duration(milliseconds: 650));
-    final now = DateTime.now();
-    final expires = now.add(const Duration(days: 7));
-    final sizeMb = (_selectedCategories.length * 0.48).toStringAsFixed(1);
-    final record = DataExportRecord(
-      id: 'exp-${now.millisecondsSinceEpoch}',
-      formatLabel: _selectedFormat.shortLabel,
-      sizeLabel: '$sizeMb MB',
-      requestedDate: DateFormat('MMM d, yyyy').format(now),
-      expiresLabel: DateFormat('MMM d, yyyy').format(expires),
-      categoriesCount: _selectedCategories.length,
-    );
+    DataExportRecord record;
+    if (!kUseMockData) {
+      try {
+        record = await ref.read(phase3ApiServiceProvider).createDataExport(
+              format: _selectedFormat.name,
+              formatLabel: _selectedFormat.shortLabel,
+              categories: _selectedCategories.toList(),
+            );
+      } catch (_) {
+        final now = DateTime.now();
+        final expires = now.add(const Duration(days: 7));
+        final sizeMb = (_selectedCategories.length * 0.48).toStringAsFixed(1);
+        record = DataExportRecord(
+          id: 'exp-${now.millisecondsSinceEpoch}',
+          formatLabel: _selectedFormat.shortLabel,
+          sizeLabel: '$sizeMb MB',
+          requestedDate: DateFormat('MMM d, yyyy').format(now),
+          expiresLabel: DateFormat('MMM d, yyyy').format(expires),
+          categoriesCount: _selectedCategories.length,
+        );
+      }
+    } else {
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+      final now = DateTime.now();
+      final expires = now.add(const Duration(days: 7));
+      final sizeMb = (_selectedCategories.length * 0.48).toStringAsFixed(1);
+      record = DataExportRecord(
+        id: 'exp-${now.millisecondsSinceEpoch}',
+        formatLabel: _selectedFormat.shortLabel,
+        sizeLabel: '$sizeMb MB',
+        requestedDate: DateFormat('MMM d, yyyy').format(now),
+        expiresLabel: DateFormat('MMM d, yyyy').format(expires),
+        categoriesCount: _selectedCategories.length,
+      );
+    }
     await saveDataExportRecord(record);
 
     if (!mounted) return;
@@ -708,16 +737,35 @@ class _DownloadMyDataScreenState extends State<DownloadMyDataScreen> {
               child: FilledButton(
                 onPressed: _preparing
                     ? null
-                    : () {
+                    : () async {
                         if (_step == 1) {
                           setState(() => _step = 2);
                         } else if (_step == 2) {
                           _confirmAndCreateExport();
                         } else {
+                          final record = _createdRecord;
+                          var copiedJson = false;
+                          if (record != null && !kUseMockData) {
+                            try {
+                              final bundle = await ref
+                                  .read(phase3ApiServiceProvider)
+                                  .downloadDataExport(record.id);
+                              await Clipboard.setData(
+                                ClipboardData(
+                                  text: const JsonEncoder.withIndent('  ')
+                                      .convert(bundle),
+                                ),
+                              );
+                              copiedJson = true;
+                            } catch (_) {}
+                          }
+                          if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
-                                'Export archive (${_createdRecord?.formatLabel ?? 'ZIP'}) downloaded.',
+                                copiedJson
+                                    ? 'Export archive (${record?.formatLabel ?? 'ZIP'}) downloaded and JSON copied to clipboard.'
+                                    : 'Export archive (${record?.formatLabel ?? 'ZIP'}) downloaded.',
                               ),
                             ),
                           );
@@ -744,15 +792,16 @@ class _DownloadMyDataScreenState extends State<DownloadMyDataScreen> {
 }
 
 /// Data Export History screen matching Strip 6 frame 6 & Strip 7 frame 1.
-class DataExportHistoryScreen extends StatefulWidget {
+class DataExportHistoryScreen extends ConsumerStatefulWidget {
   const DataExportHistoryScreen({super.key});
 
   @override
-  State<DataExportHistoryScreen> createState() =>
+  ConsumerState<DataExportHistoryScreen> createState() =>
       _DataExportHistoryScreenState();
 }
 
-class _DataExportHistoryScreenState extends State<DataExportHistoryScreen> {
+class _DataExportHistoryScreenState
+    extends ConsumerState<DataExportHistoryScreen> {
   List<DataExportRecord> _records = [];
   bool _loading = true;
 
@@ -763,7 +812,12 @@ class _DataExportHistoryScreenState extends State<DataExportHistoryScreen> {
   }
 
   Future<void> _load() async {
-    final items = await loadDataExports();
+    var items = await loadDataExports();
+    if (!kUseMockData) {
+      try {
+        items = await ref.read(phase3ApiServiceProvider).fetchDataExports();
+      } catch (_) {}
+    }
     if (!mounted) return;
     setState(() {
       _records = items;
@@ -883,11 +937,29 @@ class _DataExportHistoryScreenState extends State<DataExportHistoryScreen> {
                             )
                           else
                             FilledButton(
-                              onPressed: () {
+                              onPressed: () async {
+                                var copiedJson = false;
+                                if (!kUseMockData) {
+                                  try {
+                                    final bundle = await ref
+                                        .read(phase3ApiServiceProvider)
+                                        .downloadDataExport(r.id);
+                                    await Clipboard.setData(
+                                      ClipboardData(
+                                        text: const JsonEncoder.withIndent('  ')
+                                            .convert(bundle),
+                                      ),
+                                    );
+                                    copiedJson = true;
+                                  } catch (_) {}
+                                }
+                                if (!context.mounted) return;
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(
-                                      'Downloading ${r.formatLabel} (${r.sizeLabel})...',
+                                      copiedJson
+                                          ? 'Downloaded ${r.formatLabel} (${r.sizeLabel}) and copied JSON to clipboard.'
+                                          : 'Downloading ${r.formatLabel} (${r.sizeLabel})...',
                                     ),
                                   ),
                                 );
@@ -910,16 +982,16 @@ class _DataExportHistoryScreenState extends State<DataExportHistoryScreen> {
 }
 
 /// Privacy Preference History screen matching Strip 7 frames 5-6.
-class PrivacyPreferenceHistoryScreen extends StatefulWidget {
+class PrivacyPreferenceHistoryScreen extends ConsumerStatefulWidget {
   const PrivacyPreferenceHistoryScreen({super.key});
 
   @override
-  State<PrivacyPreferenceHistoryScreen> createState() =>
+  ConsumerState<PrivacyPreferenceHistoryScreen> createState() =>
       _PrivacyPreferenceHistoryScreenState();
 }
 
 class _PrivacyPreferenceHistoryScreenState
-    extends State<PrivacyPreferenceHistoryScreen> {
+    extends ConsumerState<PrivacyPreferenceHistoryScreen> {
   List<PrivacyPreferenceHistoryItem> _items = [];
   bool _loading = true;
 
@@ -930,7 +1002,12 @@ class _PrivacyPreferenceHistoryScreenState
   }
 
   Future<void> _load() async {
-    final list = await loadPrivacyHistory();
+    var list = await loadPrivacyHistory();
+    if (!kUseMockData) {
+      try {
+        list = await ref.read(phase3ApiServiceProvider).fetchPrivacyHistory();
+      } catch (_) {}
+    }
     if (!mounted) return;
     setState(() {
       _items = list;

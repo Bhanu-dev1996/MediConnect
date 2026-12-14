@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/network/api_client.dart';
+import 'package:mediconnect/core/storage/private_cache_cleaner.dart';
 import 'package:mediconnect/core/storage/token_storage.dart';
 import 'package:mediconnect/data/remote/api_mappers.dart';
 import 'package:mediconnect/data/repositories/auth_repository.dart';
@@ -31,6 +34,7 @@ class RemoteAuthRepository implements AuthRepository {
   static const String _rememberKey = 'mediconnect_remember_session';
   static const String _onboardingKey = 'mediconnect_onboarding_completed';
   static const String _recoveryEmailKey = 'mediconnect_recovery_email';
+  static const String _cachedPatientKey = 'mediconnect_cached_patient_v1';
   static Future<void>? _googleInitFuture;
 
   final ApiClient _client;
@@ -59,12 +63,34 @@ class RemoteAuthRepository implements AuthRepository {
     await prefs.setBool(_onboardingKey, false);
   }
 
+  Future<void> _cachePatientJson(
+    SharedPreferences prefs,
+    Map<String, dynamic> data,
+  ) async {
+    try {
+      await prefs.setString(_cachedPatientKey, jsonEncode(data));
+    } catch (_) {}
+  }
+
+  Patient? _readCachedPatient(SharedPreferences prefs) {
+    final raw = prefs.getString(_cachedPatientKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return patientFromJson(decoded);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   @override
   Future<Patient?> restoreSession() async {
     final prefs = await _prefs();
     final remember = prefs.getBool(_rememberKey) ?? true;
     if (!remember) {
       await _tokenStorage.clearTokens();
+      await prefs.remove(_cachedPatientKey);
       return null;
     }
     final token = await _tokenStorage.readAccessToken();
@@ -74,14 +100,18 @@ class RemoteAuthRepository implements AuthRepository {
     try {
       final response = await _client.dio.get<Map<String, dynamic>>('/profile/me');
       final data = response.data;
-      if (data == null) return null;
+      if (data == null) return _readCachedPatient(prefs);
+      await _cachePatientJson(prefs, data);
       return patientFromJson(data);
     } on DioException catch (e) {
       if (e.response?.statusCode == 401 || e.response?.statusCode == 404) {
         await _tokenStorage.clearTokens();
+        await prefs.remove(_cachedPatientKey);
         return null;
       }
-      return null;
+      return _readCachedPatient(prefs);
+    } catch (_) {
+      return _readCachedPatient(prefs);
     }
   }
 
@@ -106,7 +136,9 @@ class RemoteAuthRepository implements AuthRepository {
       final prefs = await _prefs();
       await prefs.setBool(_rememberKey, rememberMe);
       await prefs.setBool(_onboardingKey, true);
-      return patientFromJson(body['patient'] as Map<String, dynamic>);
+      final patientMap = body['patient'] as Map<String, dynamic>;
+      await _cachePatientJson(prefs, patientMap);
+      return patientFromJson(patientMap);
     } on DioException catch (e) {
       throw ApiClient.mapDioError(e);
     }
@@ -162,7 +194,9 @@ class RemoteAuthRepository implements AuthRepository {
       final prefs = await _prefs();
       await prefs.setBool(_rememberKey, true);
       await prefs.setBool(_onboardingKey, true);
-      return patientFromJson(body['patient'] as Map<String, dynamic>);
+      final patientMap = body['patient'] as Map<String, dynamic>;
+      await _cachePatientJson(prefs, patientMap);
+      return patientFromJson(patientMap);
     } on AppException {
       rethrow;
     } on GoogleSignInException catch (e) {
@@ -204,7 +238,9 @@ class RemoteAuthRepository implements AuthRepository {
       final prefs = await _prefs();
       await prefs.setBool(_rememberKey, true);
       await prefs.setBool(_onboardingKey, true);
-      return patientFromJson(body['patient'] as Map<String, dynamic>);
+      final patientMap = body['patient'] as Map<String, dynamic>;
+      await _cachePatientJson(prefs, patientMap);
+      return patientFromJson(patientMap);
     } on DioException catch (e) {
       throw ApiClient.mapDioError(e);
     }
@@ -381,15 +417,21 @@ class RemoteAuthRepository implements AuthRepository {
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,
+    bool signOutOtherSessions = true,
   }) async {
     try {
-      await _client.dio.post<Map<String, dynamic>>(
+      final res = await _client.dio.post<Map<String, dynamic>>(
         '/auth/change-password',
         data: {
           'current_password': currentPassword,
           'new_password': newPassword,
+          'sign_out_other_sessions': signOutOtherSessions,
         },
       );
+      final freshToken = res.data?['access_token'] as String?;
+      if (freshToken != null && freshToken.isNotEmpty) {
+        await _tokenStorage.saveAccessToken(freshToken);
+      }
     } on DioException catch (e) {
       throw ApiClient.mapDioError(e);
     }
@@ -441,7 +483,7 @@ class RemoteAuthRepository implements AuthRepository {
   }) async {
     try {
       await _client.dio.post<Map<String, dynamic>>(
-        '/auth/account/delete',
+        '/account/deletion/requests',
         data: {
           if (currentPassword != null && currentPassword.isNotEmpty)
             'current_password': currentPassword,
@@ -452,6 +494,7 @@ class RemoteAuthRepository implements AuthRepository {
       await _tokenStorage.clearTokens();
       final prefs = await _prefs();
       await prefs.remove(_rememberKey);
+      await clearPrivateUserCaches();
     } on DioException catch (e) {
       throw ApiClient.mapDioError(e);
     }
@@ -569,6 +612,7 @@ class RemoteAuthRepository implements AuthRepository {
         } catch (_) {}
       }
       await _tokenStorage.clearTokens();
+      await clearPrivateUserCaches();
     }
   }
 }

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/features/support/presentation/help_centre_data.dart';
 import 'package:mediconnect/features/support/presentation/help_centre_subscreens.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -126,7 +128,7 @@ class _FaqCategoryOption {
 /// Dedicated FAQs screen with category pills, category filter sheet, search,
 /// expandable FAQ cards with related guides/actions, helpfulness feedback,
 /// localization support (EN/TE/HI), offline/empty states, and tablet layout.
-class FaqsScreen extends StatefulWidget {
+class FaqsScreen extends ConsumerStatefulWidget {
   const FaqsScreen({
     super.key,
     this.initialCategoryId = 'all',
@@ -139,10 +141,10 @@ class FaqsScreen extends StatefulWidget {
   final bool isOffline;
 
   @override
-  State<FaqsScreen> createState() => _FaqsScreenState();
+  ConsumerState<FaqsScreen> createState() => _FaqsScreenState();
 }
 
-class _FaqsScreenState extends State<FaqsScreen> {
+class _FaqsScreenState extends ConsumerState<FaqsScreen> {
   static const String _langPrefKey = 'healora_app_language';
 
   final TextEditingController _searchController = TextEditingController();
@@ -153,6 +155,17 @@ class _FaqsScreenState extends State<FaqsScreen> {
   String? _loadError;
   Map<String, bool> _feedbackById = {};
   final Set<String> _feedbackErrors = {};
+  List<HelpFaqEntry> _dynamicFaqs = const [];
+
+  List<HelpFaqEntry> get _allFaqsMerged {
+    if (_dynamicFaqs.isEmpty) return HelpCentreCatalog.popularFaqs;
+    final seen = {for (final f in HelpCentreCatalog.popularFaqs) f.id};
+    return [
+      ...HelpCentreCatalog.popularFaqs,
+      for (final f in _dynamicFaqs)
+        if (!seen.contains(f.id)) f,
+    ];
+  }
 
   @override
   void initState() {
@@ -176,11 +189,23 @@ class _FaqsScreenState extends State<FaqsScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final lang = prefs.getString(_langPrefKey) ?? 'English';
-      final feedback = await loadFaqFeedbackMap();
+      var feedback = await loadFaqFeedbackMap();
+      var remoteFaqs = const <HelpFaqEntry>[];
+      if (!kUseMockData) {
+        try {
+          final api = ref.read(phase3ApiServiceProvider);
+          final remoteMap = await api.fetchFaqFeedbackMap();
+          if (remoteMap.isNotEmpty) {
+            feedback = {...feedback, ...remoteMap};
+          }
+          remoteFaqs = await api.fetchDynamicFaqs();
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() {
         _language = lang;
         _feedbackById = Map<String, bool>.from(feedback);
+        _dynamicFaqs = remoteFaqs;
         _isLoading = false;
       });
     } catch (_) {
@@ -193,7 +218,7 @@ class _FaqsScreenState extends State<FaqsScreen> {
   }
 
   List<_FaqCategoryOption> get _categoryOptions {
-    final all = HelpCentreCatalog.popularFaqs;
+    final all = _allFaqsMerged;
     int countFor(String topicId) =>
         all.where((f) => f.topicId == topicId).length;
     return [
@@ -222,7 +247,7 @@ class _FaqsScreenState extends State<FaqsScreen> {
 
   List<HelpFaqEntry> get _filteredFaqs {
     final query = _searchController.text.trim().toLowerCase();
-    return HelpCentreCatalog.popularFaqs.where((f) {
+    return _allFaqsMerged.where((f) {
       if (_selectedCategoryId != 'all' && f.topicId != _selectedCategoryId) {
         return false;
       }
@@ -262,6 +287,13 @@ class _FaqsScreenState extends State<FaqsScreen> {
     });
     try {
       await saveFaqFeedbackLocally(faqId, helpful);
+      if (!kUseMockData) {
+        try {
+          await ref
+              .read(phase3ApiServiceProvider)
+              .submitFaqFeedback(faqId, helpful);
+        } catch (_) {}
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {

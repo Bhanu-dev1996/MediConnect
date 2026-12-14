@@ -24,6 +24,7 @@ def create_access_token(
     email: str,
     role: str = "authenticated",
     expires_delta: timedelta | None = None,
+    token_version: int = 1,
 ) -> str:
     settings = get_settings()
     now = datetime.now(timezone.utc)
@@ -34,6 +35,7 @@ def create_access_token(
         "sub": subject,
         "email": email,
         "role": role,
+        "tv": token_version,
         "type": "access",
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),

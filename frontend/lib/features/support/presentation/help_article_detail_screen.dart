@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/features/support/presentation/help_centre_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Full Help Article reader with reading progress, collapsible TOC jump links,
 /// step-by-step instructions, interactive preview lightbox, callouts,
 /// troubleshooting accordion, helpfulness survey, share sheet, and tablet layout.
-class HelpArticleDetailScreen extends StatefulWidget {
+class HelpArticleDetailScreen extends ConsumerStatefulWidget {
   const HelpArticleDetailScreen({
     super.key,
     required this.articleId,
@@ -22,13 +24,14 @@ class HelpArticleDetailScreen extends StatefulWidget {
   final bool isOffline;
 
   @override
-  State<HelpArticleDetailScreen> createState() =>
+  ConsumerState<HelpArticleDetailScreen> createState() =>
       _HelpArticleDetailScreenState();
 }
 
 enum _FeedbackPhase { prompt, positive, negativeForm, negativeSubmitted, error }
 
-class _HelpArticleDetailScreenState extends State<HelpArticleDetailScreen> {
+class _HelpArticleDetailScreenState
+    extends ConsumerState<HelpArticleDetailScreen> {
   static const String _langPrefKey = 'healora_app_language';
   static const List<String> _improveOptions = [
     'Instructions were unclear.',
@@ -98,11 +101,28 @@ class _HelpArticleDetailScreenState extends State<HelpArticleDetailScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final lang = prefs.getString(_langPrefKey) ?? 'English';
-      final resolved =
+      var resolved =
           widget.initialGuide ?? HelpCentreCatalog.guideById(widget.articleId);
-      final savedFeedback = resolved == null
+      if (resolved == null && !kUseMockData) {
+        try {
+          resolved = await ref
+              .read(phase3ApiServiceProvider)
+              .fetchSupportArticleDetail(widget.articleId);
+        } catch (_) {}
+      }
+      var savedFeedback = resolved == null
           ? null
           : await loadArticleFeedbackLocally(resolved.id);
+      if (resolved != null && !kUseMockData) {
+        try {
+          final remoteFeedback = await ref
+              .read(phase3ApiServiceProvider)
+              .fetchArticleFeedback(resolved.id);
+          if (remoteFeedback != null) {
+            savedFeedback = remoteFeedback;
+          }
+        } catch (_) {}
+      }
       if (!mounted) return;
 
       _stepKeys
@@ -156,6 +176,13 @@ class _HelpArticleDetailScreenState extends State<HelpArticleDetailScreen> {
     setState(() => _feedbackPhase = _FeedbackPhase.positive);
     try {
       await saveArticleFeedbackLocally(articleId: guide.id, helpful: true);
+      if (!kUseMockData) {
+        try {
+          await ref
+              .read(phase3ApiServiceProvider)
+              .submitArticleFeedback(articleId: guide.id, helpful: true);
+        } catch (_) {}
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() => _feedbackPhase = _FeedbackPhase.error);
@@ -166,12 +193,24 @@ class _HelpArticleDetailScreenState extends State<HelpArticleDetailScreen> {
     final guide = _guide;
     if (guide == null) return;
     try {
+      final reasons = skipped ? const <String>[] : _selectedReasons.toList();
+      final comment = skipped ? '' : _commentController.text.trim();
       await saveArticleFeedbackLocally(
         articleId: guide.id,
         helpful: false,
-        reasons: skipped ? const [] : _selectedReasons.toList(),
-        comment: skipped ? '' : _commentController.text.trim(),
+        reasons: reasons,
+        comment: comment,
       );
+      if (!kUseMockData) {
+        try {
+          await ref.read(phase3ApiServiceProvider).submitArticleFeedback(
+                articleId: guide.id,
+                helpful: false,
+                reasons: reasons,
+                comment: comment,
+              );
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() => _feedbackPhase = _FeedbackPhase.negativeSubmitted);
     } catch (_) {

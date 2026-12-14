@@ -25,6 +25,7 @@ from app.db.models import (
     SpecialtyRecord,
     UserPreference,
 )
+from app.db.phase3_seed import seed_phase3_data
 
 DEMO_USER_ID = "00000000-0000-4000-8000-000000000001"
 DEMO_USER_EMAIL = "alex.morgan@mediconnect.demo"
@@ -732,4 +733,5 @@ async def seed_demo_data(session: AsyncSession) -> None:
             ]
         )
 
+    await seed_phase3_data(session)
     await session.commit()

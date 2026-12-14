@@ -46,6 +46,7 @@ abstract class AuthRepository {
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,
+    bool signOutOtherSessions = true,
   });
 
   Future<void> requestEmailChange({

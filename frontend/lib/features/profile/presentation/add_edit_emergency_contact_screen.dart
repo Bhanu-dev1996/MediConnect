@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/widgets/app_switch.dart';
 import 'package:mediconnect/core/widgets/healora_phone_field.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/features/profile/presentation/emergency_contacts_data.dart';
 import 'package:mediconnect/features/profile/presentation/emergency_contacts_sheets.dart';
 
 enum EmergencyContactFormOutcome { saved, updated, removed }
 
-class AddEditEmergencyContactScreen extends StatefulWidget {
+class AddEditEmergencyContactScreen extends ConsumerStatefulWidget {
   const AddEditEmergencyContactScreen({
     super.key,
     required this.userId,
@@ -19,12 +21,12 @@ class AddEditEmergencyContactScreen extends StatefulWidget {
   final EmergencyContactItem? existingContact;
 
   @override
-  State<AddEditEmergencyContactScreen> createState() =>
+  ConsumerState<AddEditEmergencyContactScreen> createState() =>
       _AddEditEmergencyContactScreenState();
 }
 
 class _AddEditEmergencyContactScreenState
-    extends State<AddEditEmergencyContactScreen> {
+    extends ConsumerState<AddEditEmergencyContactScreen> {
   final _nameCtrl = TextEditingController();
   final _customRelCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
@@ -93,7 +95,14 @@ class _AddEditEmergencyContactScreenState
   }
 
   Future<void> _initStateData() async {
-    final list = await EmergencyContactItem.loadForUser(widget.userId);
+    var list = await EmergencyContactItem.loadForUser(widget.userId);
+    if (!kUseMockData) {
+      try {
+        list =
+            await ref.read(phase3ApiServiceProvider).fetchEmergencyContacts();
+        await EmergencyContactItem.saveForUser(widget.userId, list);
+      } catch (_) {}
+    }
     if (!mounted) return;
     _allContacts = list;
 
@@ -278,20 +287,31 @@ class _AddEditEmergencyContactScreenState
         isPrimary: _isPrimary,
       );
 
+      var savedItem = updatedItem;
+      if (!kUseMockData) {
+        savedItem = _isEditing
+            ? await ref
+                .read(phase3ApiServiceProvider)
+                .updateEmergencyContact(updatedItem)
+            : await ref
+                .read(phase3ApiServiceProvider)
+                .createEmergencyContact(updatedItem);
+      }
+
       final List<EmergencyContactItem> nextList;
       if (_isEditing) {
         nextList = [
           for (final c in _allContacts)
-            if (c.id == updatedItem.id)
-              updatedItem
+            if (c.id == savedItem.id)
+              savedItem
             else
-              updatedItem.isPrimary ? c.copyWith(isPrimary: false) : c,
+              savedItem.isPrimary ? c.copyWith(isPrimary: false) : c,
         ];
       } else {
         nextList = [
           for (final c in _allContacts)
-            updatedItem.isPrimary ? c.copyWith(isPrimary: false) : c,
-          updatedItem,
+            savedItem.isPrimary ? c.copyWith(isPrimary: false) : c,
+          savedItem,
         ];
       }
 
@@ -321,6 +341,21 @@ class _AddEditEmergencyContactScreenState
       contact: existing,
     );
     if (!confirmed || !mounted) return;
+    if (!kUseMockData) {
+      try {
+        await ref
+            .read(phase3ApiServiceProvider)
+            .deleteEmergencyContact(existing.id);
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _saveError =
+                "We couldn't remove this emergency contact right now. Please try again.";
+          });
+        }
+        return;
+      }
+    }
     final nextList = _allContacts.where((c) => c.id != existing.id).toList();
     await EmergencyContactItem.saveForUser(widget.userId, nextList);
     if (mounted) {
@@ -363,23 +398,6 @@ class _AddEditEmergencyContactScreenState
         _isEditing ? 'Edit Emergency Contact' : 'Add Emergency Contact',
         style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
       ),
-      actions: [
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: TextButton(
-              onPressed: _isSaving ? null : _handleCancel,
-              child: Text(
-                'Cancel',
-                style: TextStyle(
-                  color: subtleText,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
     );
 
     if (_loading) {

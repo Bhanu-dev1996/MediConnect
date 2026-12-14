@@ -205,6 +205,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
       await ref.read(authControllerProvider.notifier).changePassword(
             currentPassword: current,
             newPassword: next,
+            signOutOtherSessions: _signOutOtherSessions,
           );
       if (!mounted) return;
       setState(() {
@@ -536,10 +537,6 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                     ),
                   ],
                 ),
-              ),
-              OutlinedButton(
-                onPressed: _handleCancelOrBack,
-                child: const Text('Cancel'),
               ),
             ],
           ),
@@ -879,18 +876,7 @@ class _PasswordTopBar extends StatelessWidget {
                 ),
               ),
             ),
-            TextButton(
-              onPressed: onCancel,
-              style: TextButton.styleFrom(
-                foregroundColor: primaryColor,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                minimumSize: const Size(48, 36),
-              ),
-              child: const Text(
-                'Cancel',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
+            const SizedBox(width: 40),
           ],
         ),
       ),

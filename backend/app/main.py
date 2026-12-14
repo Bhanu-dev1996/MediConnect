@@ -14,6 +14,7 @@ from app.core.email_service import EmailDeliveryError, send_welcome_email
 from app.core.reset_page import render_reset_password_html, render_verify_email_html
 from app.db.database import Base, get_db, get_engine, get_session_factory
 from app.db.models import Profile
+from app.db.schema_compat import ensure_phase3_column_compat
 from app.db.seed import seed_demo_data
 from app.routers import (
     appointments,
@@ -26,8 +27,10 @@ from app.routers import (
     health,
     medications,
     notifications,
+    phase3_profile,
     records,
     search,
+    support,
 )
 
 
@@ -36,6 +39,7 @@ async def lifespan(_: FastAPI):
     engine = get_engine()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    await ensure_phase3_column_compat(engine)
     async with get_session_factory()() as session:
         await seed_demo_data(session)
     yield
@@ -187,6 +191,8 @@ def create_app() -> FastAPI:
     app.include_router(records.router, prefix=prefix)
     app.include_router(consultations.router, prefix=prefix)
     app.include_router(care_hub.router, prefix=prefix)
+    app.include_router(phase3_profile.router, prefix=prefix)
+    app.include_router(support.router, prefix=prefix)
 
     return app
 

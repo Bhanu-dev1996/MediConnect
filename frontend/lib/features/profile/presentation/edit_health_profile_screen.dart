@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/profile/presentation/edit_health_profile_sheets.dart';
@@ -112,7 +113,14 @@ class _EditHealthProfileScreenState
   Future<void> _initData() async {
     final patient = ref.read(authControllerProvider).value;
     if (patient == null) return;
-    final data = await HealthProfileData.loadForUser(patient.id);
+    var data = await HealthProfileData.loadForUser(patient.id);
+    if (!kUseMockData) {
+      try {
+        final remote =
+            await ref.read(phase3ApiServiceProvider).fetchHealthProfile();
+        data = await HealthProfileData.saveForUser(patient.id, remote.data);
+      } catch (_) {}
+    }
     if (!mounted) return;
 
     _origBloodGroup = patient.bloodGroup;
@@ -355,6 +363,39 @@ class _EditHealthProfileScreenState
       final savedFamily =
           _familyStatus == 'yes' ? _familyHistory : const <FamilyHistoryItem>[];
 
+      final nextHealthData = HealthProfileData(
+        heightCm: _parsedHeight,
+        weightKg: _weightKg,
+        lastUpdatedIso: DateTime.now().toIso8601String(),
+        allergyMeta: _allergyMeta,
+        conditions: savedConditions,
+        surgeries: savedSurgeries,
+        familyHistory: savedFamily,
+        physicalActivity: _activity,
+        smokingStatus: _smoking,
+        alcoholConsumption: _alcohol,
+        dietaryPreference: _diet,
+        averageSleep: _sleep,
+        noKnownAllergiesConfirmed: _allergyStatus == 'none',
+        conditionsReportingStatus: _conditionsStatus,
+        surgeriesReportingStatus: _surgeriesStatus,
+        familyReportingStatus: _familyStatus,
+        lifestyleNotes: _lifestyleNotesController.text.trim(),
+      );
+
+      var savedToCache = nextHealthData;
+      if (!kUseMockData) {
+        final allergyDetails = [
+          for (final name in savedAllergies)
+            _allergyMeta[name] ?? AllergyDetail(name: name),
+        ];
+        savedToCache = await ref.read(phase3ApiServiceProvider).saveHealthProfile(
+              bloodGroup: resolvedBg,
+              data: nextHealthData,
+              allergies: allergyDetails,
+            );
+      }
+
       await ref.read(authControllerProvider.notifier).updateProfile(
             fullName: patient.fullName,
             phone: patient.phone,
@@ -365,25 +406,7 @@ class _EditHealthProfileScreenState
           );
       await HealthProfileData.saveForUser(
         patient.id,
-        HealthProfileData(
-          heightCm: _parsedHeight,
-          weightKg: _weightKg,
-          lastUpdatedIso: DateTime.now().toIso8601String(),
-          allergyMeta: _allergyMeta,
-          conditions: savedConditions,
-          surgeries: savedSurgeries,
-          familyHistory: savedFamily,
-          physicalActivity: _activity,
-          smokingStatus: _smoking,
-          alcoholConsumption: _alcohol,
-          dietaryPreference: _diet,
-          averageSleep: _sleep,
-          noKnownAllergiesConfirmed: _allergyStatus == 'none',
-          conditionsReportingStatus: _conditionsStatus,
-          surgeriesReportingStatus: _surgeriesStatus,
-          familyReportingStatus: _familyStatus,
-          lifestyleNotes: _lifestyleNotesController.text.trim(),
-        ),
+        savedToCache,
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1798,23 +1821,6 @@ class _EditHealthProfileScreenState
           'Edit Health Profile',
           style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
         ),
-        actions: [
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: TextButton(
-                onPressed: _handleCancel,
-                child: Text(
-                  'Cancel',
-                  style: TextStyle(
-                    color: subtleText,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {

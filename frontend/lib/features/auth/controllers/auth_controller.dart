@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mediconnect/core/storage/private_cache_cleaner.dart';
 import 'package:mediconnect/data/providers/repository_providers.dart';
 import 'package:mediconnect/domain/models/patient.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -150,10 +151,12 @@ class AuthController extends AsyncNotifier<Patient?> {
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,
+    bool signOutOtherSessions = true,
   }) {
     return ref.read(authRepositoryProvider).changePassword(
           currentPassword: currentPassword,
           newPassword: newPassword,
+          signOutOtherSessions: signOutOtherSessions,
         );
   }
 
@@ -190,6 +193,7 @@ class AuthController extends AsyncNotifier<Patient?> {
           feedback: feedback,
         );
     await _saveAuthProvider(null);
+    await clearPrivateUserCaches();
   }
 
   void finalizeDeletedAccountSignOut() {
@@ -251,6 +255,7 @@ class AuthController extends AsyncNotifier<Patient?> {
   Future<void> signOut() async {
     await ref.read(authRepositoryProvider).signOut();
     await _saveAuthProvider(null);
+    await clearPrivateUserCaches();
     state = const AsyncData(null);
   }
 }

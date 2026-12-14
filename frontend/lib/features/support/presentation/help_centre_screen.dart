@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/features/profile/presentation/profile_sheets.dart';
 import 'package:mediconnect/features/support/presentation/faqs_screen.dart';
 import 'package:mediconnect/features/support/presentation/help_centre_data.dart';
@@ -28,12 +29,49 @@ class _HelpCentreScreenState extends ConsumerState<HelpCentreScreen> {
   String? _expandedFaqId = 'faq_reset_pw';
   bool _showAllGuides = false;
   List<RecentSupportRequest> _tickets = const [];
+  List<HelpGuideItem> _dynamicGuides = const [];
+  List<HelpFaqEntry> _dynamicFaqs = const [];
 
   @override
   void initState() {
     super.initState();
     _searchFocusNode.addListener(_onFocusChange);
     _loadTickets();
+    _loadDynamicHelpContent();
+  }
+
+  Future<void> _loadDynamicHelpContent() async {
+    if (kUseMockData) return;
+    try {
+      final api = ref.read(phase3ApiServiceProvider);
+      final articles = await api.fetchSupportArticles();
+      final faqs = await api.fetchDynamicFaqs();
+      if (!mounted) return;
+      setState(() {
+        _dynamicGuides = articles;
+        _dynamicFaqs = faqs;
+      });
+    } catch (_) {}
+  }
+
+  List<HelpGuideItem> get _allGuidesMerged {
+    if (_dynamicGuides.isEmpty) return HelpCentreCatalog.guides;
+    final seen = {for (final g in HelpCentreCatalog.guides) g.id};
+    return [
+      ...HelpCentreCatalog.guides,
+      for (final g in _dynamicGuides)
+        if (!seen.contains(g.id)) g,
+    ];
+  }
+
+  List<HelpFaqEntry> get _allFaqsMerged {
+    if (_dynamicFaqs.isEmpty) return HelpCentreCatalog.popularFaqs;
+    final seen = {for (final f in HelpCentreCatalog.popularFaqs) f.id};
+    return [
+      ...HelpCentreCatalog.popularFaqs,
+      for (final f in _dynamicFaqs)
+        if (!seen.contains(f.id)) f,
+    ];
   }
 
   @override
@@ -49,7 +87,13 @@ class _HelpCentreScreenState extends ConsumerState<HelpCentreScreen> {
   }
 
   Future<void> _loadTickets() async {
-    final loaded = await loadRecentSupportTickets();
+    var loaded = await loadRecentSupportTickets();
+    if (!kUseMockData) {
+      try {
+        loaded = await ref.read(phase3ApiServiceProvider).fetchSupportTickets();
+        await saveAllSupportTicketsLocally(loaded);
+      } catch (_) {}
+    }
     if (!mounted) return;
     setState(() => _tickets = loaded);
   }
@@ -109,7 +153,7 @@ class _HelpCentreScreenState extends ConsumerState<HelpCentreScreen> {
         _searchFocusNode.hasFocus && !isSearching;
 
     final matchedGuides = isSearching
-        ? HelpCentreCatalog.guides.where((g) {
+        ? _allGuidesMerged.where((g) {
             return '${g.title} ${g.summary} ${g.topicLabel} ${g.body}'
                 .toLowerCase()
                 .contains(lowerQuery);
@@ -117,7 +161,7 @@ class _HelpCentreScreenState extends ConsumerState<HelpCentreScreen> {
         : const <HelpGuideItem>[];
 
     final matchedFaqs = isSearching
-        ? HelpCentreCatalog.popularFaqs.where((f) {
+        ? _allFaqsMerged.where((f) {
             return '${f.question} ${f.answer} ${f.topicLabel}'
                 .toLowerCase()
                 .contains(lowerQuery);

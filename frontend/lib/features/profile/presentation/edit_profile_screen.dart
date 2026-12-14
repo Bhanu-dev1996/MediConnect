@@ -616,18 +616,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             'Edit Profile',
             style: TextStyle(fontWeight: FontWeight.w700),
           ),
-          actions: [
-            TextButton(
-              onPressed: _isSaving ? null : _handleExit,
-              child: Text(
-                'Cancel',
-                style: TextStyle(
-                  color: subtleText,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
         ),
         body: Column(
           children: [

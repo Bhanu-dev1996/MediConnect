@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/domain/models/patient.dart';
@@ -529,6 +530,7 @@ Future<void> showRecentSecurityActivitySheet(
   required Patient patient,
   required bool isGoogleSignIn,
   required bool biometricLockEnabled,
+  List<Map<String, dynamic>> recentActivity = const [],
 }) async {
   final isDark = Theme.of(context).brightness == Brightness.dark;
   final primaryColor = isDark ? AppColors.secondary : AppColors.primary;
@@ -568,56 +570,100 @@ Future<void> showRecentSecurityActivitySheet(
               ),
               child: Column(
                 children: [
-                  ListTile(
-                    leading: Icon(LucideIcons.keyRound, color: primaryColor),
-                    title: Text(
-                      isGoogleSignIn
-                          ? 'Google Sign-In Active'
-                          : 'Email & Password Sign-In',
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
+                  if (recentActivity.isNotEmpty)
+                    for (var i = 0; i < recentActivity.length && i < 5; i++) ...[
+                      if (i > 0) Divider(height: 1, color: borderColor),
+                      Builder(
+                        builder: (_) {
+                          final item = recentActivity[i];
+                          final eventType = item['event_type'] as String? ?? '';
+                          final icon = switch (eventType) {
+                            'password_changed' => LucideIcons.keyRound,
+                            'email_changed' => LucideIcons.mail,
+                            'app_lock_toggled' => LucideIcons.fingerprint,
+                            'sessions_revoked' ||
+                            'sessions_revoked_all' =>
+                              LucideIcons.logOut,
+                            _ => LucideIcons.shieldCheck,
+                          };
+                          final rawTs = item['created_at'] as String? ?? '';
+                          final dt = DateTime.tryParse(rawTs)?.toLocal();
+                          final when = dt != null
+                              ? DateFormat('d MMM yyyy, h:mm a').format(dt)
+                              : 'Recent';
+                          final device =
+                              item['device_label'] as String? ?? 'Healora App';
+                          return ListTile(
+                            leading: Icon(icon, color: primaryColor),
+                            title: Text(
+                              item['description'] as String? ??
+                                  'Security event',
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '$device · $when',
+                              style: TextStyle(fontSize: 12, color: subtleText),
+                            ),
+                          );
+                        },
+                      ),
+                    ]
+                  else ...[
+                    ListTile(
+                      leading: Icon(LucideIcons.keyRound, color: primaryColor),
+                      title: Text(
+                        isGoogleSignIn
+                            ? 'Google Sign-In Active'
+                            : 'Email & Password Sign-In',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Signed in as ${patient.email}',
+                        style: TextStyle(fontSize: 12, color: subtleText),
                       ),
                     ),
-                    subtitle: Text(
-                      'Signed in as ${patient.email}',
-                      style: TextStyle(fontSize: 12, color: subtleText),
-                    ),
-                  ),
-                  Divider(height: 1, color: borderColor),
-                  ListTile(
-                    leading: Icon(LucideIcons.mail, color: primaryColor),
-                    title: Text(
-                      patient.isEmailVerified
-                          ? 'Primary email verified'
-                          : 'Email verification pending',
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
+                    Divider(height: 1, color: borderColor),
+                    ListTile(
+                      leading: Icon(LucideIcons.mail, color: primaryColor),
+                      title: Text(
+                        patient.isEmailVerified
+                            ? 'Primary email verified'
+                            : 'Email verification pending',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        patient.email,
+                        style: TextStyle(fontSize: 12, color: subtleText),
                       ),
                     ),
-                    subtitle: Text(
-                      patient.email,
-                      style: TextStyle(fontSize: 12, color: subtleText),
-                    ),
-                  ),
-                  Divider(height: 1, color: borderColor),
-                  ListTile(
-                    leading: Icon(LucideIcons.fingerprint, color: primaryColor),
-                    title: const Text(
-                      'Device App Lock',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
+                    Divider(height: 1, color: borderColor),
+                    ListTile(
+                      leading:
+                          Icon(LucideIcons.fingerprint, color: primaryColor),
+                      title: const Text(
+                        'Device App Lock',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        biometricLockEnabled
+                            ? 'Enabled for this device'
+                            : 'Currently turned off on this device',
+                        style: TextStyle(fontSize: 12, color: subtleText),
                       ),
                     ),
-                    subtitle: Text(
-                      biometricLockEnabled
-                          ? 'Enabled for this device'
-                          : 'Currently turned off on this device',
-                      style: TextStyle(fontSize: 12, color: subtleText),
-                    ),
-                  ),
+                  ],
                 ],
               ),
             ),

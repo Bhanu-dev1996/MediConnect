@@ -581,10 +581,6 @@ class _ChangeEmailScreenState extends ConsumerState<ChangeEmailScreen> {
                   ],
                 ),
               ),
-              OutlinedButton(
-                onPressed: _handleCancelOrBack,
-                child: const Text('Cancel'),
-              ),
             ],
           ),
         ),
@@ -831,18 +827,7 @@ class _EmailTopBar extends StatelessWidget {
                 ),
               ),
             ),
-            TextButton(
-              onPressed: onCancel,
-              style: TextButton.styleFrom(
-                foregroundColor: primaryColor,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                minimumSize: const Size(48, 36),
-              ),
-              child: const Text(
-                'Cancel',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
+            const SizedBox(width: 40),
           ],
         ),
       ),

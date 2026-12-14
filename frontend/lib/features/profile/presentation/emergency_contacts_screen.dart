@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
+import 'package:mediconnect/data/remote/phase3_api_service.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/profile/presentation/add_edit_emergency_contact_screen.dart';
 import 'package:mediconnect/features/profile/presentation/emergency_contacts_data.dart';
@@ -44,7 +45,18 @@ class _EmergencyContactsScreenState
       _loadError = null;
     });
     try {
-      final list = await EmergencyContactItem.loadForUser(_resolvedUserId);
+      List<EmergencyContactItem> list;
+      if (!kUseMockData) {
+        try {
+          list =
+              await ref.read(phase3ApiServiceProvider).fetchEmergencyContacts();
+          await EmergencyContactItem.saveForUser(_resolvedUserId, list);
+        } catch (_) {
+          list = await EmergencyContactItem.loadForUser(_resolvedUserId);
+        }
+      } else {
+        list = await EmergencyContactItem.loadForUser(_resolvedUserId);
+      }
       if (mounted) {
         setState(() {
           _contacts = list;
@@ -137,6 +149,21 @@ class _EmergencyContactsScreenState
   Future<void> _handleSetPrimary(EmergencyContactItem contact) async {
     final ok = await showSetPrimaryConfirmSheet(context, contact: contact);
     if (!ok || !mounted) return;
+    if (!kUseMockData) {
+      try {
+        await ref
+            .read(phase3ApiServiceProvider)
+            .setPrimaryEmergencyContact(contact.id);
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _actionError =
+                "Couldn't update your primary emergency contact. Please try again.";
+          });
+        }
+        return;
+      }
+    }
     final next = [
       for (final c in _contacts) c.copyWith(isPrimary: c.id == contact.id),
     ];
@@ -150,6 +177,21 @@ class _EmergencyContactsScreenState
       contacts: _contacts,
     );
     if (chosenId == null || !mounted) return;
+    if (!kUseMockData) {
+      try {
+        await ref
+            .read(phase3ApiServiceProvider)
+            .setPrimaryEmergencyContact(chosenId);
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _actionError =
+                "Couldn't update your primary emergency contact. Please try again.";
+          });
+        }
+        return;
+      }
+    }
     final next = [
       for (final c in _contacts) c.copyWith(isPrimary: c.id == chosenId),
     ];
@@ -162,6 +204,21 @@ class _EmergencyContactsScreenState
       contact: contact,
     );
     if (!confirmed || !mounted) return;
+    if (!kUseMockData) {
+      try {
+        await ref
+            .read(phase3ApiServiceProvider)
+            .deleteEmergencyContact(contact.id);
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _actionError =
+                "Couldn't remove your emergency contact. Your saved list has been preserved.";
+          });
+        }
+        return;
+      }
+    }
     final next = _contacts.where((c) => c.id != contact.id).toList();
     await _persistAndShowToast(next, 'Emergency contact removed');
   }
