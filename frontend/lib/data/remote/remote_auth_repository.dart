@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mediconnect/core/errors/app_exception.dart';
@@ -145,23 +147,56 @@ class RemoteAuthRepository implements AuthRepository {
   }
 
   Future<GoogleTokenPair> _defaultGoogleSignIn() async {
+    if (!kIsWeb &&
+        defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS &&
+        defaultTargetPlatform != TargetPlatform.macOS) {
+      throw const AppException(
+        'Google Sign-In is only available on Web, Android, iOS, and macOS. Please use email or Demo Login on desktop.',
+        type: AppErrorType.validation,
+      );
+    }
+
     try {
+      final clientId = _googleWebClientId.trim();
       _googleInitFuture ??= GoogleSignIn.instance.initialize(
-        serverClientId: _googleWebClientId.isEmpty ? null : _googleWebClientId,
+        clientId: kIsWeb && clientId.isNotEmpty ? clientId : null,
+        serverClientId: !kIsWeb && clientId.isNotEmpty ? clientId : null,
       );
       await _googleInitFuture;
     } catch (_) {
       _googleInitFuture = null;
       rethrow;
     }
+
+    // google_sign_in v7 on Web does not support authenticate(); requesting the
+    // userinfo scopes interactively opens the Google OAuth consent popup and
+    // returns an access token accepted by POST /auth/google.
+    if (kIsWeb || !GoogleSignIn.instance.supportsAuthenticate()) {
+      final authz =
+          await GoogleSignIn.instance.authorizationClient.authorizeScopes(
+        const <String>['email', 'profile'],
+      );
+      return (idToken: null, accessToken: authz.accessToken);
+    }
+
     final account = await GoogleSignIn.instance.authenticate();
     final idToken = account.authentication.idToken;
     String? accessToken;
     if (idToken == null || idToken.isEmpty) {
-      final authz = await account.authorizationClient.authorizationForScopes(
+      final silentAuthz =
+          await account.authorizationClient.authorizationForScopes(
         const <String>['email', 'profile'],
       );
-      accessToken = authz?.accessToken;
+      if (silentAuthz != null && silentAuthz.accessToken.isNotEmpty) {
+        accessToken = silentAuthz.accessToken;
+      } else {
+        final interactiveAuthz =
+            await account.authorizationClient.authorizeScopes(
+          const <String>['email', 'profile'],
+        );
+        accessToken = interactiveAuthz.accessToken;
+      }
     }
     return (idToken: idToken, accessToken: accessToken);
   }
@@ -208,13 +243,24 @@ class RemoteAuthRepository implements AuthRepository {
       }
       if (e.code == GoogleSignInExceptionCode.clientConfigurationError) {
         throw const AppException(
-          'Google Sign-In needs a Web Client ID and Android SHA-1 configured in Google Cloud Console.',
+          'Google Sign-In configuration error. Verify the OAuth Client ID and authorized origins/SHA-1 in Google Cloud Console.',
           type: AppErrorType.validation,
+        );
+      }
+      if (e.code == GoogleSignInExceptionCode.uiUnavailable) {
+        throw const AppException(
+          'Google Sign-In window could not open. Please allow popups or try again.',
+          type: AppErrorType.unauthorized,
         );
       }
       throw AppException(
         e.description ?? 'Google sign-in failed. Please try again.',
         type: AppErrorType.unauthorized,
+      );
+    } on MissingPluginException {
+      throw const AppException(
+        'Google Sign-In plugin is unavailable on this platform. Please restart the app or use email login.',
+        type: AppErrorType.validation,
       );
     } on PlatformException catch (e) {
       throw AppException(
@@ -223,6 +269,17 @@ class RemoteAuthRepository implements AuthRepository {
       );
     } on DioException catch (e) {
       throw ApiClient.mapDioError(e);
+    } catch (e) {
+      if (e is UnsupportedError || e is UnimplementedError) {
+        throw const AppException(
+          'Google Sign-In is not supported on this device or browser.',
+          type: AppErrorType.validation,
+        );
+      }
+      throw AppException(
+        'Unable to complete Google sign-in ($e).',
+        type: AppErrorType.unknown,
+      );
     }
   }
 

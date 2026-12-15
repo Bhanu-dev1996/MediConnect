@@ -59,6 +59,9 @@ async def list_records(
             for r in rows
             if query in r.title.lower()
             or query in r.provider_name.lower()
+            or query in r.facility_name.lower()
+            or query in r.category.lower()
+            or query in (r.attachment_label or "").lower()
             or query in r.summary.lower()
         ]
     return [_to_out(r) for r in rows]

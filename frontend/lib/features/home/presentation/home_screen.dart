@@ -1022,9 +1022,12 @@ class _UpcomingAppointmentCard extends StatelessWidget {
               style: textTheme.bodySmall?.copyWith(color: subtleText),
             ),
             const SizedBox(height: 12),
-            FilledButton(
-              onPressed: onBookVisit,
-              child: const Text('Book Appointment'),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: onBookVisit,
+                child: const Text('Book Appointment'),
+              ),
             ),
           ],
         ),

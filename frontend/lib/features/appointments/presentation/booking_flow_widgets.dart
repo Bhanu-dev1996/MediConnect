@@ -101,6 +101,7 @@ class BookingPinnedBottomBar extends StatelessWidget {
     final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
 
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
       decoration: BoxDecoration(
         color: surfaceColor,
@@ -108,9 +109,14 @@ class BookingPinnedBottomBar extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: child,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SizedBox(
+              width: double.infinity,
+              child: child,
+            ),
+          ),
         ),
       ),
     );

@@ -1827,10 +1827,13 @@ class _GoogleManagedPasswordCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: onOpenSecurity,
-            icon: const Icon(LucideIcons.externalLink, size: 15),
-            label: const Text('Open Google Security'),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: onOpenSecurity,
+              icon: const Icon(LucideIcons.externalLink, size: 15),
+              label: const Text('Open Google Security'),
+            ),
           ),
         ],
       ),

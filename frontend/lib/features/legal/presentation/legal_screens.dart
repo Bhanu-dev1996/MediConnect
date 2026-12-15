@@ -853,6 +853,7 @@ class _LegalDocumentScaffoldState extends State<_LegalDocumentScaffold> {
               ),
             ),
             Container(
+              width: double.infinity,
               decoration: BoxDecoration(
                 color: surfaceColor,
                 border: Border(top: BorderSide(color: borderColor)),
@@ -864,8 +865,10 @@ class _LegalDocumentScaffoldState extends State<_LegalDocumentScaffold> {
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 520),
-                      child: FilledButton(
-                        key: const Key('legalDoneButton'),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          key: const Key('legalDoneButton'),
                         style: FilledButton.styleFrom(
                           backgroundColor: primaryColor,
                           foregroundColor:
@@ -893,6 +896,7 @@ class _LegalDocumentScaffoldState extends State<_LegalDocumentScaffold> {
                 ),
               ),
             ),
+          ),
           ],
         ),
       ),

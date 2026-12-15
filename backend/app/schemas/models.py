@@ -376,7 +376,18 @@ class SearchResultsResponse(BaseModel):
 VisitTypeLiteral = Literal["video", "in_person"]
 AppointmentStatusLiteral = Literal["confirmed", "in_progress", "completed", "cancelled"]
 DoseTimeSlotLiteral = Literal["morning", "afternoon", "evening", "bedtime"]
-RecordCategoryLiteral = Literal["lab_result", "visit_summary", "imaging", "vitals"]
+RecordCategoryLiteral = Literal[
+    "prescription",
+    "lab_result",
+    "imaging",
+    "discharge_summary",
+    "visit_summary",
+    "vaccination",
+    "health_checkup",
+    "vitals",
+    "medical_certificate",
+    "other",
+]
 MessageSenderLiteral = Literal["patient", "doctor", "system"]
 PrescriptionStatusLiteral = Literal["active", "refill_requested", "completed", "expired"]
 PaymentMethodLiteral = Literal["card", "upi", "insurance"]

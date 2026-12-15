@@ -1588,31 +1588,37 @@ class _VideoConsultationFlowScreenState
             style: textTheme.bodyMedium?.copyWith(color: subtleText),
           ),
           const SizedBox(height: 22),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: primaryColor,
-              foregroundColor: isDark ? AppColors.darkBackground : Colors.white,
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: primaryColor,
+                foregroundColor: isDark ? AppColors.darkBackground : Colors.white,
+              ),
+              onPressed: () {
+                setState(() {
+                  _cameraReady = true;
+                  _micReady = true;
+                  _permissionIssue = null;
+                  _view = VideoConsultView.devicePreview;
+                });
+              },
+              child: const Text('Return to Device Preview'),
             ),
-            onPressed: () {
-              setState(() {
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              onPressed: () => setState(() {
+                _previewCamOn = false;
                 _cameraReady = true;
                 _micReady = true;
                 _permissionIssue = null;
                 _view = VideoConsultView.devicePreview;
-              });
-            },
-            child: const Text('Return to Device Preview'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: () => setState(() {
-              _previewCamOn = false;
-              _cameraReady = true;
-              _micReady = true;
-              _permissionIssue = null;
-              _view = VideoConsultView.devicePreview;
-            }),
-            child: const Text('Enable Audio-Only & Retry Preview'),
+              }),
+              child: const Text('Enable Audio-Only & Retry Preview'),
+            ),
           ),
         ],
       ),

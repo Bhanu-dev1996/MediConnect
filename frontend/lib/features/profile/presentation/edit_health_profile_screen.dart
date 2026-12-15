@@ -1524,9 +1524,12 @@ class _EditHealthProfileScreenState
                 style: textTheme.bodySmall?.copyWith(color: subtleText),
               ),
               const SizedBox(height: 10),
-              OutlinedButton(
-                onPressed: _isSaving ? null : () => _saveChanges(patient),
-                child: const Text('Retry Save'),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: _isSaving ? null : () => _saveChanges(patient),
+                  child: const Text('Retry Save'),
+                ),
               ),
             ],
           ),

@@ -1,8 +1,14 @@
 enum RecordCategory {
-  labResult('Lab Result'),
-  visitSummary('Visit Summary'),
-  imaging('Imaging'),
-  vitals('Vitals');
+  prescription('Prescriptions'),
+  labResult('Lab Reports'),
+  imaging('Radiology'),
+  dischargeSummary('Discharge Summaries'),
+  visitSummary('Consultation Notes'),
+  vaccination('Vaccinations'),
+  healthCheckup('Health Checkups'),
+  vitals('Vitals'),
+  medicalCertificate('Medical Certificates'),
+  other('Other Documents');
 
   const RecordCategory(this.label);
   final String label;

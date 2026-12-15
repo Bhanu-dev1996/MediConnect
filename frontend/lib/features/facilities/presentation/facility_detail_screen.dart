@@ -558,6 +558,7 @@ class _FacilityDetailScreenState extends ConsumerState<FacilityDetailScreen> {
                   ),
                 ),
                 Container(
+                  width: double.infinity,
                   decoration: BoxDecoration(
                     color: surfaceColor,
                     border: Border(top: BorderSide(color: borderColor)),
@@ -569,23 +570,26 @@ class _FacilityDetailScreenState extends ConsumerState<FacilityDetailScreen> {
                       child: Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 680),
-                          child: FilledButton(
-                            key: const Key('facilityViewDoctorsButton'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: primaryColor,
-                              foregroundColor: isDark
-                                  ? AppColors.darkBackground
-                                  : Colors.white,
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: FilledButton(
+                              key: const Key('facilityViewDoctorsButton'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: primaryColor,
+                                foregroundColor: isDark
+                                    ? AppColors.darkBackground
+                                    : Colors.white,
+                              ),
+                              onPressed: () {
+                                if (facility.specialties.isNotEmpty) {
+                                  ref
+                                      .read(doctorFilterProvider.notifier)
+                                      .setSpecialty(facility.specialties.first);
+                                }
+                                context.go('/doctors');
+                              },
+                              child: const Text('View Doctors'),
                             ),
-                            onPressed: () {
-                              if (facility.specialties.isNotEmpty) {
-                                ref
-                                    .read(doctorFilterProvider.notifier)
-                                    .setSpecialty(facility.specialties.first);
-                              }
-                              context.go('/doctors');
-                            },
-                            child: const Text('View Doctors'),
                           ),
                         ),
                       ),

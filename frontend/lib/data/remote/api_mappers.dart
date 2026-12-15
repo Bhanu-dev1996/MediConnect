@@ -293,20 +293,32 @@ MedicationSchedule medicationScheduleFromJson(Map<String, dynamic> json) {
 
 RecordCategory recordCategoryFromApi(String raw) {
   return switch (raw.toLowerCase()) {
+    'prescription' => RecordCategory.prescription,
     'lab_result' => RecordCategory.labResult,
-    'visit_summary' => RecordCategory.visitSummary,
     'imaging' => RecordCategory.imaging,
+    'discharge_summary' => RecordCategory.dischargeSummary,
+    'visit_summary' => RecordCategory.visitSummary,
+    'vaccination' => RecordCategory.vaccination,
+    'health_checkup' => RecordCategory.healthCheckup,
     'vitals' => RecordCategory.vitals,
+    'medical_certificate' => RecordCategory.medicalCertificate,
+    'other' => RecordCategory.other,
     _ => RecordCategory.labResult,
   };
 }
 
 String recordCategoryToApi(RecordCategory category) {
   return switch (category) {
+    RecordCategory.prescription => 'prescription',
     RecordCategory.labResult => 'lab_result',
-    RecordCategory.visitSummary => 'visit_summary',
     RecordCategory.imaging => 'imaging',
+    RecordCategory.dischargeSummary => 'discharge_summary',
+    RecordCategory.visitSummary => 'visit_summary',
+    RecordCategory.vaccination => 'vaccination',
+    RecordCategory.healthCheckup => 'health_checkup',
     RecordCategory.vitals => 'vitals',
+    RecordCategory.medicalCertificate => 'medical_certificate',
+    RecordCategory.other => 'other',
   };
 }
 

@@ -35,7 +35,10 @@ class MockMedicalRecordRepository implements MedicalRecordRepository {
       if (category != null && record.category != category) return false;
       if (q.isEmpty) return true;
       return record.title.toLowerCase().contains(q) ||
+          record.category.label.toLowerCase().contains(q) ||
           record.providerName.toLowerCase().contains(q) ||
+          record.facilityName.toLowerCase().contains(q) ||
+          (record.attachmentLabel ?? '').toLowerCase().contains(q) ||
           record.summary.toLowerCase().contains(q);
     }).toList()
       ..sort((a, b) => b.recordedDate.compareTo(a.recordedDate));

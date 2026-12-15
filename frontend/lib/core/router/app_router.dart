@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mediconnect/data/remote/api_mappers.dart';
 import 'package:mediconnect/domain/models/appointment.dart';
 import 'package:mediconnect/features/appointments/presentation/appointments_screen.dart';
 import 'package:mediconnect/features/appointments/presentation/book_appointment_screen.dart';
@@ -48,9 +49,12 @@ import 'package:mediconnect/features/profile/presentation/privacy_data_screen.da
 import 'package:mediconnect/features/profile/presentation/profile_screen.dart';
 import 'package:mediconnect/features/profile/presentation/settings_screen.dart';
 import 'package:mediconnect/features/quick_actions/presentation/quick_actions_screen.dart';
+import 'package:mediconnect/features/records/presentation/all_records_screen.dart';
+import 'package:mediconnect/features/records/presentation/record_categories_screen.dart';
 import 'package:mediconnect/features/records/presentation/record_detail_screen.dart';
 import 'package:mediconnect/features/records/presentation/record_upload_and_viewer_screens.dart';
 import 'package:mediconnect/features/records/presentation/records_screen.dart';
+import 'package:mediconnect/features/records/presentation/search_records_screen.dart';
 import 'package:mediconnect/features/search/presentation/global_search_screen.dart';
 import 'package:mediconnect/features/search/presentation/search_results_screen.dart';
 import 'package:mediconnect/features/specialties/presentation/specialties_screen.dart';
@@ -269,9 +273,56 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 builder: (context, state) => const RecordsScreen(),
                 routes: [
                   GoRoute(
+                    path: 'all',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) {
+                      final rawCategory = state.uri.queryParameters['category'];
+                      return AllMedicalRecordsScreen(
+                        initialCategory: rawCategory != null
+                            ? recordCategoryFromApi(rawCategory)
+                            : null,
+                      );
+                    },
+                  ),
+                  GoRoute(
+                    path: 'categories',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const RecordCategoriesScreen(),
+                  ),
+                  GoRoute(
+                    path: 'timeline',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const MedicalTimelineScreen(),
+                  ),
+                  GoRoute(
+                    path: 'storage',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const StorageDocumentsScreen(),
+                  ),
+                  GoRoute(
+                    path: 'search',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) {
+                      final rawCat = state.uri.queryParameters['category'];
+                      return SearchRecordsScreen(
+                        initialQuery: state.uri.queryParameters['q'] ?? '',
+                        initialCategory:
+                            rawCat != null ? recordCategoryFromApi(rawCat) : null,
+                      );
+                    },
+                  ),
+                  GoRoute(
                     path: 'upload',
                     parentNavigatorKey: _rootNavigatorKey,
-                    builder: (context, state) => const UploadRecordScreen(),
+                    builder: (context, state) {
+                      final rawCat = state.uri.queryParameters['category'];
+                      return UploadRecordScreen(
+                        initialSource:
+                            state.uri.queryParameters['source'] ?? 'device',
+                        initialCategory:
+                            rawCat != null ? recordCategoryFromApi(rawCat) : null,
+                      );
+                    },
                   ),
                   GoRoute(
                     path: ':id',
@@ -293,6 +344,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         builder: (context, state) => EditRecordScreen(
                           recordId: state.pathParameters['id']!,
                         ),
+                      ),
+                      GoRoute(
+                        path: 'share-download',
+                        parentNavigatorKey: _rootNavigatorKey,
+                        builder: (context, state) {
+                          final rawMode = state.uri.queryParameters['mode'];
+                          final mode = switch (rawMode) {
+                            'download' => ShareDownloadMode.download,
+                            'export' => ShareDownloadMode.export,
+                            _ => ShareDownloadMode.share,
+                          };
+                          return ShareDownloadScreen(
+                            recordId: state.pathParameters['id']!,
+                            initialMode: mode,
+                            initialDocName: state.uri.queryParameters['doc'],
+                          );
+                        },
                       ),
                     ],
                   ),
