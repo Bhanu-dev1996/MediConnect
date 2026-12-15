@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone
 import json
+from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import JSONResponse
+import httpx
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1126,3 +1128,115 @@ async def get_account_status(
             for a in activity_rows
         ],
     )
+
+
+# ---------------- India City / Pincode -> State Lookup ----------------
+
+_STATE_ALIASES = {
+    "nct of delhi": "Delhi",
+    "new delhi": "Delhi",
+    "orissa": "Odisha",
+    "pondicherry": "Puducherry",
+    "jammu and kashmir": "Jammu & Kashmir",
+    "uttaranchal": "Uttarakhand",
+    "andaman & nicobar islands": "Andaman and Nicobar Islands",
+}
+
+
+def _normalize_indian_state(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    return _STATE_ALIASES.get(cleaned.lower(), cleaned)
+
+
+@router.get("/geo/india/resolve")
+async def resolve_indian_city_state(
+    city: str = Query(default="", max_length=100),
+    pincode: str = Query(default="", max_length=12),
+) -> dict[str, str | None]:
+    clean_city = city.strip()
+    clean_pin = pincode.strip()
+
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        # 1. Exact 6-digit Indian PIN code lookup via India Post API
+        if len(clean_pin) == 6 and clean_pin.isdigit():
+            try:
+                r = await client.get(f"https://api.postalpincode.in/pincode/{clean_pin}")
+                if r.status_code == 200:
+                    payload = r.json()
+                    if isinstance(payload, list) and payload and payload[0].get("Status") == "Success":
+                        offices = payload[0].get("PostOffice") or []
+                        if offices:
+                            first = offices[0]
+                            return {
+                                "city": (first.get("District") or first.get("Block") or clean_city or None),
+                                "state": _normalize_indian_state(first.get("State")),
+                                "country": "India",
+                                "source": "postalpincode",
+                            }
+            except Exception:
+                pass
+
+        # 2. City name lookup via India Post API
+        if len(clean_city) >= 2:
+            try:
+                r = await client.get(
+                    f"https://api.postalpincode.in/postoffice/{quote(clean_city)}"
+                )
+                if r.status_code == 200:
+                    payload = r.json()
+                    if isinstance(payload, list) and payload and payload[0].get("Status") == "Success":
+                        offices = payload[0].get("PostOffice") or []
+                        if offices:
+                            lower_city = clean_city.lower()
+                            best = next(
+                                (
+                                    o
+                                    for o in offices
+                                    if (o.get("District") or "").strip().lower() == lower_city
+                                    or (o.get("Region") or "").strip().lower() == lower_city
+                                    or (o.get("Name") or "").strip().lower() == lower_city
+                                ),
+                                offices[0],
+                            )
+                            return {
+                                "city": best.get("District") or clean_city,
+                                "state": _normalize_indian_state(best.get("State")),
+                                "country": "India",
+                                "source": "postalpincode",
+                            }
+            except Exception:
+                pass
+
+            # 3. Fallback via OpenStreetMap Nominatim (free, covers towns/cities too)
+            try:
+                r = await client.get(
+                    "https://nominatim.openstreetmap.org/search",
+                    params={
+                        "city": clean_city,
+                        "country": "India",
+                        "format": "json",
+                        "addressdetails": 1,
+                        "limit": 1,
+                    },
+                    headers={"User-Agent": "HealoraApp/1.0"},
+                )
+                if r.status_code == 200:
+                    items = r.json()
+                    if isinstance(items, list) and items:
+                        addr = items[0].get("address") or {}
+                        state = _normalize_indian_state(addr.get("state"))
+                        if state:
+                            return {
+                                "city": addr.get("city") or addr.get("town") or clean_city,
+                                "state": state,
+                                "country": "India",
+                                "source": "nominatim",
+                            }
+            except Exception:
+                pass
+
+    return {"city": clean_city or None, "state": None, "country": "India", "source": None}

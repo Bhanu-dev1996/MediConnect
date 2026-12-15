@@ -281,32 +281,6 @@ class _EmergencyContactsScreenState
         'Emergency Contacts',
         style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
       ),
-      actions: [
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: _loading || atLimit ? null : _handleAddContact,
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF0E3E3A)
-                      : const Color(0xFFD8F6EF),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.group_add_outlined,
-                  size: 19,
-                  color: atLimit ? subtleText : primaryColor,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
     );
 
     if (_loading) {
@@ -892,26 +866,6 @@ class _EmergencyContactsScreenState
                               style: textTheme.bodySmall?.copyWith(
                                 color: subtleText,
                                 fontWeight: FontWeight.w600,
-                              ),
-                            )
-                          else
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 4,
-                                ),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              onPressed: _handleAddContact,
-                              child: Text(
-                                '+ Add New',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: primaryColor,
-                                ),
                               ),
                             ),
                         ],

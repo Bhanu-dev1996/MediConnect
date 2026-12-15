@@ -446,3 +446,43 @@ def test_phase3_help_centre_support_tickets_and_app_feedback(client: TestClient)
     )
     assert fb.status_code == 201, fb.text
     assert fb.json()["feedback_ref"].startswith("HLR-FB-")
+
+
+def test_phase3_geo_india_resolve(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    from app.routers import phase3_profile
+
+    class _FakeResp:
+        def __init__(self, payload, status_code=200):
+            self._payload = payload
+            self.status_code = status_code
+
+        def json(self):
+            return self._payload
+
+    class _FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, **kwargs):
+            if "pincode/500034" in url:
+                return _FakeResp([{"Status": "Success", "PostOffice": [{"District": "Hyderabad", "State": "Telangana"}]}])
+            if "postoffice/Vijayawada" in url:
+                return _FakeResp([{"Status": "Success", "PostOffice": [{"District": "NTR", "Name": "Vijayawada", "State": "Andhra Pradesh"}]}])
+            return _FakeResp([])
+
+    monkeypatch.setattr(phase3_profile.httpx, "AsyncClient", _FakeAsyncClient)
+
+    by_pin = client.get("/api/v1/geo/india/resolve?pincode=500034")
+    assert by_pin.status_code == 200
+    assert by_pin.json()["state"] == "Telangana"
+    assert by_pin.json()["city"] == "Hyderabad"
+
+    by_city = client.get("/api/v1/geo/india/resolve?city=Vijayawada")
+    assert by_city.status_code == 200
+    assert by_city.json()["state"] == "Andhra Pradesh"

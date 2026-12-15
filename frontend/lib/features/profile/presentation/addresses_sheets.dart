@@ -615,9 +615,45 @@ const List<String> kIndianStatesAndUTs = [
   'Uttarakhand',
   'Himachal Pradesh',
   'Goa',
+  'Jammu & Kashmir',
+  'Ladakh',
   'Chandigarh',
   'Puducherry',
+  'Arunachal Pradesh',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Sikkim',
+  'Tripura',
+  'Andaman and Nicobar Islands',
+  'Dadra and Nagar Haveli and Daman and Diu',
+  'Lakshadweep',
 ];
+
+String? normalizeIndianStateName(String raw) {
+  final clean = raw.trim();
+  if (clean.isEmpty) return null;
+  final lower = clean.toLowerCase();
+  const aliases = <String, String>{
+    'nct of delhi': 'Delhi',
+    'new delhi': 'Delhi',
+    'orissa': 'Odisha',
+    'pondicherry': 'Puducherry',
+    'jammu and kashmir': 'Jammu & Kashmir',
+    'uttaranchal': 'Uttarakhand',
+    'andaman & nicobar islands': 'Andaman and Nicobar Islands',
+    'dadra & nagar haveli and daman & diu':
+        'Dadra and Nagar Haveli and Daman and Diu',
+    'daman and diu': 'Dadra and Nagar Haveli and Daman and Diu',
+    'dadra and nagar haveli': 'Dadra and Nagar Haveli and Daman and Diu',
+  };
+  if (aliases.containsKey(lower)) return aliases[lower];
+  for (final state in kIndianStatesAndUTs) {
+    if (state.toLowerCase() == lower) return state;
+  }
+  return clean;
+}
 
 String countryCodePrefix(String country) => switch (country) {
       'India' => 'IN',

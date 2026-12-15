@@ -1,9 +1,11 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:mediconnect/core/network/api_client.dart';
 import 'package:mediconnect/data/providers/repository_providers.dart';
 import 'package:mediconnect/features/profile/presentation/addresses_data.dart';
+import 'package:mediconnect/features/profile/presentation/addresses_sheets.dart';
 import 'package:mediconnect/features/profile/presentation/emergency_contacts_data.dart';
 import 'package:mediconnect/features/profile/presentation/health_profile_data.dart';
 import 'package:mediconnect/features/profile/presentation/notification_preferences_data.dart';
@@ -375,6 +377,115 @@ class Phase3ApiService {
     } on DioException catch (e) {
       throw ApiClient.mapDioError(e);
     }
+  }
+
+  /// Resolves Indian State (and optional city from PIN) using the backend
+  /// `/geo/india/resolve` proxy first, with direct free public API fallbacks
+  /// (OpenStreetMap Nominatim + India Post) when needed.
+  Future<({String? state, String? city})> resolveIndianCityState({
+    String city = '',
+    String pincode = '',
+  }) async {
+    final cleanCity = city.trim();
+    final cleanPin = pincode.trim();
+    if (cleanCity.length < 2 && cleanPin.length != 6) {
+      return (state: null, city: null);
+    }
+
+    if (!kUseMockData) {
+      try {
+        final res = await _client.dio.get<Map<String, dynamic>>(
+          '/geo/india/resolve',
+          queryParameters: {
+            if (cleanCity.isNotEmpty) 'city': cleanCity,
+            if (cleanPin.isNotEmpty) 'pincode': cleanPin,
+          },
+        );
+        final rawState = res.data?['state'] as String?;
+        final normalized =
+            rawState == null ? null : normalizeIndianStateName(rawState);
+        if (normalized != null && normalized.isNotEmpty) {
+          return (
+            state: normalized,
+            city: res.data?['city'] as String?,
+          );
+        }
+      } catch (_) {}
+    }
+
+    // Direct free public API fallbacks (works even without redeploying backend).
+    final externalDio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 6),
+        receiveTimeout: const Duration(seconds: 6),
+      ),
+    );
+
+    if (!kIsWeb && cleanPin.length == 6) {
+      try {
+        final res = await externalDio.get<List<dynamic>>(
+          'https://api.postalpincode.in/pincode/$cleanPin',
+        );
+        final first = res.data?.firstOrNull;
+        if (first is Map<String, dynamic> && first['Status'] == 'Success') {
+          final offices = first['PostOffice'] as List<dynamic>? ?? const [];
+          if (offices.isNotEmpty && offices.first is Map<String, dynamic>) {
+            final po = offices.first as Map<String, dynamic>;
+            final st = normalizeIndianStateName(po['State'] as String? ?? '');
+            if (st != null) {
+              return (state: st, city: po['District'] as String?);
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (cleanCity.length >= 2) {
+      if (!kIsWeb) {
+        try {
+          final res = await externalDio.get<List<dynamic>>(
+            'https://api.postalpincode.in/postoffice/${Uri.encodeComponent(cleanCity)}',
+          );
+          final first = res.data?.firstOrNull;
+          if (first is Map<String, dynamic> && first['Status'] == 'Success') {
+            final offices = first['PostOffice'] as List<dynamic>? ?? const [];
+            if (offices.isNotEmpty && offices.first is Map<String, dynamic>) {
+              final po = offices.first as Map<String, dynamic>;
+              final st = normalizeIndianStateName(po['State'] as String? ?? '');
+              if (st != null) {
+                return (state: st, city: po['District'] as String?);
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      try {
+        final res = await externalDio.get<List<dynamic>>(
+          'https://nominatim.openstreetmap.org/search',
+          queryParameters: {
+            'city': cleanCity,
+            'country': 'India',
+            'format': 'json',
+            'addressdetails': 1,
+            'limit': 1,
+          },
+        );
+        final first = res.data?.firstOrNull;
+        if (first is Map<String, dynamic>) {
+          final addr = first['address'] as Map<String, dynamic>? ?? const {};
+          final st = normalizeIndianStateName(addr['state'] as String? ?? '');
+          if (st != null) {
+            return (
+              state: st,
+              city: (addr['city'] ?? addr['town']) as String?,
+            );
+          }
+        }
+      } catch (_) {}
+    }
+
+    return (state: null, city: null);
   }
 
   // ---------------- Preferences, Privacy & Deletion ----------------

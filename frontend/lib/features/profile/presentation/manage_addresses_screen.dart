@@ -327,32 +327,6 @@ class _ManageAddressesScreenState extends ConsumerState<ManageAddressesScreen> {
         'Manage Addresses',
         style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
       ),
-      actions: [
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: _loading || atLimit ? null : _handleAddAddress,
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF0E3E3A)
-                      : const Color(0xFFD8F6EF),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.add_location_alt_outlined,
-                  size: 19,
-                  color: atLimit ? subtleText : primaryColor,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
     );
 
     if (_loading) {
@@ -962,24 +936,6 @@ class _ManageAddressesScreenState extends ConsumerState<ManageAddressesScreen> {
                   color: subtleText,
                   fontWeight: FontWeight.w600,
                 ),
-              )
-            else
-              TextButton(
-                style: TextButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                onPressed: _handleAddAddress,
-                child: Text(
-                  '+ Add New',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: primaryColor,
-                  ),
-                ),
               ),
           ],
         ),
@@ -993,53 +949,6 @@ class _ManageAddressesScreenState extends ConsumerState<ManageAddressesScreen> {
             onMore: () => _handleAddressOptions(address),
           ),
           const SizedBox(height: 12),
-        ],
-        if (_addresses.length == 1) ...[
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: surfaceColor,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: borderColor),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Need another address?',
-                        style: textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Save a work or family address for quick selection.',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: subtleText,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                TextButton(
-                  onPressed: _handleAddAddress,
-                  child: Text(
-                    'Add',
-                    style: TextStyle(
-                      color: primaryColor,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ],
     );

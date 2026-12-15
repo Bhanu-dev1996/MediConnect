@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -59,6 +61,10 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
   String? _cityError;
   String? _stateError;
   String? _pinError;
+  Timer? _cityLookupDebounce;
+  bool _resolvingState = false;
+  bool _stateManuallyPicked = false;
+  String _lastQueriedCity = '';
 
   // Snapshot for dirty check
   String _origCategory = 'Home';
@@ -94,11 +100,14 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
     ]) {
       ctrl.addListener(_onChanged);
     }
+    _cityCtrl.addListener(_onCityChangedForStateLookup);
+    _pinCtrl.addListener(_onPinChangedForStateLookup);
     _initData();
   }
 
   @override
   void dispose() {
+    _cityLookupDebounce?.cancel();
     _customLabelCtrl.dispose();
     _recipientCtrl.dispose();
     _phoneCtrl.dispose();
@@ -117,6 +126,63 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
     _duplicatePromptShown = false;
     if (_submitted) _runValidation();
     if (mounted) setState(() {});
+  }
+
+  void _onCityChangedForStateLookup() {
+    final city = _cityCtrl.text.trim();
+    if (city == _lastQueriedCity) return;
+    _stateManuallyPicked = false;
+    _cityLookupDebounce?.cancel();
+    if (city.length < 3) return;
+    _cityLookupDebounce = Timer(const Duration(milliseconds: 500), () {
+      _resolveStateFromApi(city: city);
+    });
+  }
+
+  void _onPinChangedForStateLookup() {
+    final pin = _pinCtrl.text.trim();
+    if (pin.length != 6 || !RegExp(r'^\d{6}$').hasMatch(pin)) return;
+    if (_indianState.isNotEmpty && _cityCtrl.text.trim().isNotEmpty) return;
+    _cityLookupDebounce?.cancel();
+    _cityLookupDebounce = Timer(const Duration(milliseconds: 350), () {
+      _resolveStateFromApi(city: _cityCtrl.text.trim(), pincode: pin);
+    });
+  }
+
+  Future<void> _resolveStateFromApi({
+    String city = '',
+    String pincode = '',
+  }) async {
+    final trimmedCity = city.trim();
+    if (trimmedCity.isNotEmpty) {
+      _lastQueriedCity = trimmedCity;
+    }
+    if (mounted) setState(() => _resolvingState = true);
+    final result = await ref
+        .read(phase3ApiServiceProvider)
+        .resolveIndianCityState(city: trimmedCity, pincode: pincode);
+    if (!mounted) return;
+    // Ignore stale response if the user kept typing a different city.
+    if (trimmedCity.isNotEmpty && _cityCtrl.text.trim() != trimmedCity) {
+      setState(() => _resolvingState = false);
+      return;
+    }
+    setState(() {
+      _resolvingState = false;
+      if (result.state != null &&
+          result.state!.isNotEmpty &&
+          !_stateManuallyPicked) {
+        _indianState = result.state!;
+        _stateError = null;
+      }
+      if (result.city != null &&
+          result.city!.isNotEmpty &&
+          _cityCtrl.text.trim().isEmpty) {
+        _cityCtrl.text = result.city!;
+        _cityError = null;
+      }
+      if (_submitted) _runValidation();
+    });
   }
 
   Future<void> _initData() async {
@@ -138,7 +204,7 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
       }
       _recipientCtrl.text = existing.recipientName;
       _phoneCtrl.text = stripIndiaDialCode(existing.phone);
-      _country = existing.country.isEmpty ? 'India' : existing.country;
+      _country = 'India';
       _houseCtrl.text = existing.addressLine;
       _streetCtrl.text = existing.streetRoad;
       _areaCtrl.text = existing.areaLocality;
@@ -277,31 +343,6 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
     if (discard && mounted) {
       Navigator.of(context).pop();
     }
-  }
-
-  Future<void> _pickCountry() async {
-    final chosen = await showCountryPickerSheet(context, current: _country);
-    if (chosen == null || chosen == _country || !mounted) return;
-
-    final hasFields = _houseCtrl.text.trim().isNotEmpty ||
-        _cityCtrl.text.trim().isNotEmpty ||
-        _currentStateValue.isNotEmpty ||
-        _pinCtrl.text.trim().isNotEmpty;
-    if (hasFields) {
-      final confirm = await showChangeCountryConfirmDialog(
-        context,
-        fromCountry: _country,
-        toCountry: chosen,
-      );
-      if (!confirm || !mounted) return;
-    }
-
-    setState(() {
-      _country = chosen;
-      _indianState = '';
-      _intlStateCtrl.clear();
-      if (_submitted) _runValidation();
-    });
   }
 
   Future<void> _toggleDefault(bool value) async {
@@ -811,17 +852,11 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
             style: textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: _pickCountry,
-            child: InputDecorator(
-              decoration: const InputDecoration(
-                suffixIcon: Icon(Icons.keyboard_arrow_down_rounded),
-              ),
-              child: Text(
-                '${countryCodePrefix(_country)}  $_country',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
+          InputDecorator(
+            decoration: const InputDecoration(),
+            child: Text(
+              _country,
+              style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ),
           const SizedBox(height: 16),
@@ -907,6 +942,7 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
                 );
                 if (chosen != null && mounted) {
                   setState(() {
+                    _stateManuallyPicked = true;
                     _indianState = chosen;
                     if (_submitted) _runValidation();
                   });
@@ -914,7 +950,16 @@ class _AddEditAddressScreenState extends ConsumerState<AddEditAddressScreen> {
               },
               child: InputDecorator(
                 decoration: InputDecoration(
-                  suffixIcon: const Icon(Icons.keyboard_arrow_down_rounded),
+                  suffixIcon: _resolvingState
+                      ? const Padding(
+                          padding: EdgeInsets.all(14),
+                          child: SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : const Icon(Icons.keyboard_arrow_down_rounded),
                   errorText: _stateError,
                 ),
                 child: Text(
