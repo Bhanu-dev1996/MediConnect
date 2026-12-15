@@ -33,6 +33,19 @@ class _RecordDetailScreenState extends ConsumerState<RecordDetailScreen> {
   final Set<String> _failedDocIds = {};
 
   List<UploadDraftFile> _deriveDocuments(MedicalRecord record) {
+    if (record.attachments.isNotEmpty) {
+      return [
+        for (final att in record.attachments)
+          UploadDraftFile(
+            id: att.id,
+            name: att.originalFilename,
+            extensionLabel: att.extensionLabel,
+            sizeMb: att.sizeMb.clamp(0.05, 50.0),
+            pageCount: att.isPdf ? 3 : 1,
+          ),
+      ];
+    }
+
     final raw = (record.attachmentLabel ?? '').trim();
     if (raw.isEmpty) {
       final safeBase = record.title
@@ -124,7 +137,9 @@ class _RecordDetailScreenState extends ConsumerState<RecordDetailScreen> {
       return;
     }
     setState(() => _failedDocIds.remove(doc.id));
-    await showFullScreenDocumentPreview(context, file: doc);
+    await context.push(
+      '/records/${record.id}/viewer?attachmentId=${Uri.encodeComponent(doc.id)}',
+    );
   }
 
   Future<void> _handleViewFlow(
@@ -137,7 +152,10 @@ class _RecordDetailScreenState extends ConsumerState<RecordDetailScreen> {
         setState(() => _failedDocIds.add(docs.first.id));
         return;
       }
-      context.push('/records/${record.id}/viewer');
+      final suffix = docs.isNotEmpty
+          ? '?attachmentId=${Uri.encodeComponent(docs.first.id)}'
+          : '';
+      await context.push('/records/${record.id}/viewer$suffix');
       return;
     }
     final selected = await showSelectDocumentSheet(context, documents: docs);

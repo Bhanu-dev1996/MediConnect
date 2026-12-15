@@ -322,6 +322,16 @@ String recordCategoryToApi(RecordCategory category) {
   };
 }
 
+RecordAttachment recordAttachmentFromJson(Map<String, dynamic> json) {
+  return RecordAttachment(
+    id: (json['id'] as String?) ?? '',
+    originalFilename: (json['original_filename'] as String?) ?? 'document.pdf',
+    mimeType: (json['mime_type'] as String?) ?? 'application/pdf',
+    fileSizeBytes: (json['file_size_bytes'] as num?)?.toInt() ?? 0,
+    sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
+  );
+}
+
 MedicalRecord medicalRecordFromJson(Map<String, dynamic> json) {
   final rawFindings = json['findings'] as List<dynamic>? ?? const [];
   final findings = rawFindings.whereType<Map<String, dynamic>>().map((f) {
@@ -334,17 +344,123 @@ MedicalRecord medicalRecordFromJson(Map<String, dynamic> json) {
     );
   }).toList();
 
+  final rawAttachments = json['attachments'] as List<dynamic>? ?? const [];
+  final attachments = rawAttachments
+      .whereType<Map<String, dynamic>>()
+      .map(recordAttachmentFromJson)
+      .toList();
+
+  final rawTags = json['tags'] as List<dynamic>? ?? const [];
+  final tags = rawTags.whereType<String>().toList();
+
+  final rawCreated = json['created_at'] as String?;
+  final rawUpdated = json['updated_at'] as String?;
+
   return MedicalRecord(
     id: json['id'] as String,
     patientId: (json['patient_id'] as String?) ?? '',
     title: json['title'] as String,
     category: recordCategoryFromApi((json['category'] as String?) ?? 'lab_result'),
-    providerName: json['provider_name'] as String,
+    providerName: (json['provider_name'] as String?) ?? '',
     facilityName: (json['facility_name'] as String?) ?? 'Patient Uploaded',
     recordedDate: DateTime.parse(json['recorded_date'] as String).toLocal(),
-    summary: json['summary'] as String,
+    summary: (json['summary'] as String?) ?? '',
     findings: findings,
     attachmentLabel: json['attachment_label'] as String?,
+    notes: (json['notes'] as String?) ?? '',
+    tags: tags,
+    version: (json['version'] as num?)?.toInt() ?? 1,
+    totalSizeBytes: (json['total_size_bytes'] as num?)?.toInt() ?? 0,
+    attachments: attachments,
+    createdAt: rawCreated != null ? DateTime.tryParse(rawCreated)?.toLocal() : null,
+    updatedAt: rawUpdated != null ? DateTime.tryParse(rawUpdated)?.toLocal() : null,
+  );
+}
+
+Phase6StorageSummary phase6StorageSummaryFromJson(Map<String, dynamic> json) {
+  return Phase6StorageSummary(
+    quotaBytes: (json['quota_bytes'] as num?)?.toInt() ?? 250000000,
+    usedBytes: (json['used_bytes'] as num?)?.toInt() ?? 0,
+    activeDocumentBytes: (json['active_document_bytes'] as num?)?.toInt() ?? 0,
+    pendingCleanupBytes: (json['pending_cleanup_bytes'] as num?)?.toInt() ?? 0,
+    stagedUploadBytes: (json['staged_upload_bytes'] as num?)?.toInt() ?? 0,
+    reservedBytes: (json['reserved_bytes'] as num?)?.toInt() ?? 0,
+    allocatedBytes: (json['allocated_bytes'] as num?)?.toInt() ?? 0,
+    availableBytes: (json['available_bytes'] as num?)?.toInt() ?? 250000000,
+    usagePercentage: (json['usage_percentage'] as num?)?.toDouble() ?? 0.0,
+    allocatedPercentage: (json['allocated_percentage'] as num?)?.toDouble() ?? 0.0,
+    storageStatus: (json['storage_status'] as String?) ?? 'normal',
+    activeRecordCount: (json['active_record_count'] as num?)?.toInt() ?? 0,
+    activeAttachmentCount: (json['active_attachment_count'] as num?)?.toInt() ?? 0,
+    pendingDeletionCount: (json['pending_deletion_count'] as num?)?.toInt() ?? 0,
+    incompleteUploadCount: (json['incomplete_upload_count'] as num?)?.toInt() ?? 0,
+  );
+}
+
+StorageBreakdownItem storageBreakdownItemFromJson(Map<String, dynamic> json) {
+  return StorageBreakdownItem(
+    key: (json['key'] as String?) ?? '',
+    label: (json['label'] as String?) ?? '',
+    bytesUsed: (json['bytes_used'] as num?)?.toInt() ?? 0,
+    percentage: (json['percentage'] as num?)?.toDouble() ?? 0.0,
+    documentCount: (json['document_count'] as num?)?.toInt() ?? 0,
+  );
+}
+
+DeletionRequestStatus deletionRequestStatusFromJson(Map<String, dynamic> json) {
+  final rawCompleted = json['completed_at'] as String?;
+  return DeletionRequestStatus(
+    requestId: (json['request_id'] as String?) ?? '',
+    recordId: (json['record_id'] as String?) ?? '',
+    recordTitle: (json['record_title'] as String?) ?? '',
+    status: (json['status'] as String?) ?? 'pending',
+    stagedDocuments: (json['staged_documents'] as num?)?.toInt() ?? 0,
+    deletedDocuments: (json['deleted_documents'] as num?)?.toInt() ?? 0,
+    remainingDocuments: (json['remaining_documents'] as num?)?.toInt() ?? 0,
+    stagedBytes: (json['staged_bytes'] as num?)?.toInt() ?? 0,
+    releasedBytes: (json['released_bytes'] as num?)?.toInt() ?? 0,
+    remainingBytes: (json['remaining_bytes'] as num?)?.toInt() ?? 0,
+    requestedAt: DateTime.parse(json['requested_at'] as String).toLocal(),
+    completedAt: rawCompleted != null ? DateTime.tryParse(rawCompleted)?.toLocal() : null,
+  );
+}
+
+IncompleteUploadSession incompleteUploadSessionFromJson(Map<String, dynamic> json) {
+  final rawFiles = json['files'] as List<dynamic>? ?? const [];
+  final files = rawFiles.whereType<Map<String, dynamic>>().map((f) {
+    return IncompleteUploadFile(
+      id: (f['id'] as String?) ?? '',
+      clientAttachmentId: (f['client_attachment_id'] as String?) ?? '',
+      fileName: (f['file_name'] as String?) ?? '',
+      mimeType: (f['mime_type'] as String?) ?? 'application/pdf',
+      fileSizeBytes: (f['file_size_bytes'] as num?)?.toInt() ?? 0,
+      displayOrder: (f['display_order'] as num?)?.toInt() ?? 0,
+      status: (f['status'] as String?) ?? 'staged',
+    );
+  }).toList();
+
+  return IncompleteUploadSession(
+    id: (json['id'] as String?) ?? '',
+    clientSubmissionId: (json['client_submission_id'] as String?) ?? '',
+    expectedAttachmentCount:
+        (json['expected_attachment_count'] as num?)?.toInt() ?? 1,
+    status: (json['status'] as String?) ?? 'created',
+    reservedBytes: (json['reserved_bytes'] as num?)?.toInt() ?? 0,
+    expiresAt: DateTime.parse(json['expires_at'] as String).toLocal(),
+    createdAt: DateTime.parse(json['created_at'] as String).toLocal(),
+    files: files,
+  );
+}
+
+AttachmentAccessInfo attachmentAccessInfoFromJson(Map<String, dynamic> json) {
+  return AttachmentAccessInfo(
+    attachmentId: (json['attachment_id'] as String?) ?? '',
+    originalFilename: (json['original_filename'] as String?) ?? '',
+    mimeType: (json['mime_type'] as String?) ?? 'application/pdf',
+    fileSizeBytes: (json['file_size_bytes'] as num?)?.toInt() ?? 0,
+    accessUrl: (json['access_url'] as String?) ?? '',
+    expiresIn: (json['expires_in'] as num?)?.toInt() ?? 300,
+    expiresAt: DateTime.parse(json['expires_at'] as String).toLocal(),
   );
 }
 

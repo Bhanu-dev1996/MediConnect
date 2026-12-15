@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import 'package:mediconnect/core/widgets/app_switch.dart';
 import 'package:mediconnect/domain/models/medical_record.dart';
 import 'package:mediconnect/features/home/controllers/home_dashboard_providers.dart';
 import 'package:mediconnect/features/records/controllers/records_controller.dart';
+import 'package:mediconnect/features/records/presentation/file_save_helper.dart';
 import 'package:mediconnect/features/records/presentation/preview_documents_helpers.dart';
 import 'package:mediconnect/features/records/presentation/record_upload_helpers.dart';
 import 'package:mediconnect/features/records/presentation/share_download_sheet_and_modals.dart';
@@ -63,6 +65,7 @@ class _ShareDownloadScreenState extends ConsumerState<ShareDownloadScreen> {
   List<UploadDraftFile> _documents = [];
   final Set<String> _selectedIds = {};
   final Set<String> _failedDocIds = {};
+  Uint8List? _preparedZipBytes;
 
   String? _filenameError;
   String _selectedSaveLocation = 'Downloads';
@@ -115,6 +118,19 @@ class _ShareDownloadScreenState extends ConsumerState<ShareDownloadScreen> {
   }
 
   List<UploadDraftFile> _extractDocuments(MedicalRecord record) {
+    if (record.attachments.isNotEmpty) {
+      return record.attachments.map((att) {
+        return UploadDraftFile(
+          id: att.id,
+          name: att.originalFilename,
+          extensionLabel: att.extensionLabel,
+          sizeMb: att.sizeMb.clamp(0.05, 50.0),
+          pageCount: att.isPdf ? 2 : 1,
+          sourceLabel: 'Record',
+        );
+      }).toList();
+    }
+
     final raw = (record.attachmentLabel ?? '').trim();
     if (raw.isEmpty) {
       return [
@@ -231,6 +247,49 @@ class _ShareDownloadScreenState extends ConsumerState<ShareDownloadScreen> {
     await showFullScreenDocumentPreview(context, file: file);
   }
 
+  String _mimeTypeForDraft(UploadDraftFile d) {
+    if (d.isPdf) return 'application/pdf';
+    return switch (d.extensionLabel.toUpperCase()) {
+      'PNG' => 'image/png',
+      'WEBP' => 'image/webp',
+      _ => 'image/jpeg',
+    };
+  }
+
+  Future<Uint8List> _buildArchiveBytes(List<UploadDraftFile> docs) async {
+    final ctrl = ref.read(recordsControllerProvider.notifier);
+    final zipBytes = await ctrl.exportRecordZip(
+      recordId: widget.recordId,
+      attachmentIds: docs.map((e) => e.id).toList(),
+      includeSummary: _includeRecordSummary,
+      includeProvider: _includeProviderInfo,
+      includeNotes: _includePersonalNotes,
+      includeTags: _includeTags,
+      fileName: _filenameController.text.trim(),
+    );
+    _preparedZipBytes = zipBytes;
+    return zipBytes;
+  }
+
+  Future<void> _saveExportReadyToDevice(List<UploadDraftFile> docs) async {
+    final folder = await showChooseSaveLocationSheet(context);
+    if (!mounted || folder == null) return;
+    _selectedSaveLocation = folder;
+    try {
+      final zipBytes = _preparedZipBytes ?? await _buildArchiveBytes(docs);
+      await saveBytesToDevice(
+        bytes: zipBytes,
+        fileName: '${_filenameController.text.trim()}.zip',
+        mimeType: 'application/zip',
+      );
+      if (!mounted) return;
+      setState(() => _stage = _ShareDownloadStage.downloadComplete);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _stage = _ShareDownloadStage.exportFailure);
+    }
+  }
+
   Future<void> _handlePrimaryAction() async {
     FocusScope.of(context).unfocus();
     if (_format == ExportFileFormat.zip) {
@@ -241,6 +300,8 @@ class _ShareDownloadScreenState extends ConsumerState<ShareDownloadScreen> {
 
     final docs = _selectedDocuments;
     final sizeStr = _formatSize(_selectedTotalMb);
+    _preparedZipBytes = null;
+    _failedDocIds.clear();
 
     if (_mode == ShareDownloadMode.share) {
       final confirmed = await showShareConfirmationDialog(
@@ -254,12 +315,21 @@ class _ShareDownloadScreenState extends ConsumerState<ShareDownloadScreen> {
       if (!mounted || !confirmed) return;
 
       final ran = await _runPreparationSequence(
-        targetStage: _ShareDownloadStage.preparing,
+        targetStage: _format == ExportFileFormat.zip
+            ? _ShareDownloadStage.creatingZip
+            : _ShareDownloadStage.preparing,
       );
       if (!mounted || !ran) return;
 
       if (_format == ExportFileFormat.zip) {
-        setState(() => _stage = _ShareDownloadStage.exportReady);
+        try {
+          await _buildArchiveBytes(docs);
+          if (!mounted) return;
+          setState(() => _stage = _ShareDownloadStage.exportReady);
+        } catch (_) {
+          if (!mounted) return;
+          setState(() => _stage = _ShareDownloadStage.exportFailure);
+        }
       } else {
         await _openNativeShareSheet(docs, sizeStr);
       }
@@ -283,7 +353,51 @@ class _ShareDownloadScreenState extends ConsumerState<ShareDownloadScreen> {
       );
       if (!mounted || !ran) return;
 
-      setState(() => _stage = _ShareDownloadStage.downloadComplete);
+      try {
+        final ctrl = ref.read(recordsControllerProvider.notifier);
+        if (_format == ExportFileFormat.zip) {
+          final zipBytes = await _buildArchiveBytes(docs);
+          await saveBytesToDevice(
+            bytes: zipBytes,
+            fileName: '${_filenameController.text.trim()}.zip',
+            mimeType: 'application/zip',
+          );
+          if (!mounted) return;
+          setState(() => _stage = _ShareDownloadStage.downloadComplete);
+        } else {
+          for (var i = 0; i < docs.length; i++) {
+            if (!mounted || _cancelRequested) return;
+            final d = docs[i];
+            setState(() {
+              _activeDocIndex = i + 1;
+              _progress = (i + 1) / (docs.isEmpty ? 1 : docs.length);
+            });
+            try {
+              final bytes = await ctrl.downloadAttachmentBytes(
+                recordId: widget.recordId,
+                attachmentId: d.id,
+                purpose: 'download',
+              );
+              await saveBytesToDevice(
+                bytes: bytes,
+                fileName: d.name,
+                mimeType: _mimeTypeForDraft(d),
+              );
+            } catch (_) {
+              _failedDocIds.add(d.id);
+            }
+          }
+          if (!mounted) return;
+          setState(() {
+            _stage = _failedDocIds.isEmpty
+                ? _ShareDownloadStage.downloadComplete
+                : _ShareDownloadStage.partialFailure;
+          });
+        }
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _stage = _ShareDownloadStage.exportFailure);
+      }
     } else {
       // Export mode
       final ran = await _runPreparationSequence(
@@ -291,7 +405,19 @@ class _ShareDownloadScreenState extends ConsumerState<ShareDownloadScreen> {
       );
       if (!mounted || !ran) return;
 
-      setState(() => _stage = _ShareDownloadStage.exportReady);
+      try {
+        final zipBytes = await _buildArchiveBytes(docs);
+        await saveBytesToDevice(
+          bytes: zipBytes,
+          fileName: '${_filenameController.text.trim()}.zip',
+          mimeType: 'application/zip',
+        );
+        if (!mounted) return;
+        setState(() => _stage = _ShareDownloadStage.exportReady);
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _stage = _ShareDownloadStage.exportFailure);
+      }
     }
   }
 
@@ -358,18 +484,49 @@ class _ShareDownloadScreenState extends ConsumerState<ShareDownloadScreen> {
 
   Future<void> _retryFailedDocuments() async {
     _cancelRequested = false;
+    final retryTargets = _documents
+        .where((d) => _failedDocIds.contains(d.id))
+        .toList();
+    if (retryTargets.isEmpty) {
+      setState(() => _stage = _ShareDownloadStage.downloadComplete);
+      return;
+    }
+
     setState(() {
       _stage = _ShareDownloadStage.retryingFailed;
-      _progress = 0.25;
+      _progress = 0.2;
     });
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    if (!mounted || _cancelRequested) return;
-    setState(() => _progress = 0.85);
-    await Future<void>.delayed(const Duration(milliseconds: 220));
+
+    final ctrl = ref.read(recordsControllerProvider.notifier);
+    for (var i = 0; i < retryTargets.length; i++) {
+      if (!mounted || _cancelRequested) return;
+      final d = retryTargets[i];
+      setState(() {
+        _activeDocIndex = i + 1;
+        _progress = (i + 1) / retryTargets.length;
+      });
+      try {
+        final bytes = await ctrl.downloadAttachmentBytes(
+          recordId: widget.recordId,
+          attachmentId: d.id,
+          purpose: 'download',
+        );
+        await saveBytesToDevice(
+          bytes: bytes,
+          fileName: d.name,
+          mimeType: _mimeTypeForDraft(d),
+        );
+        _failedDocIds.remove(d.id);
+      } catch (_) {
+        // Keep in _failedDocIds so user can retry again
+      }
+    }
+
     if (!mounted || _cancelRequested) return;
     setState(() {
-      _failedDocIds.clear();
-      _stage = _ShareDownloadStage.downloadComplete;
+      _stage = _failedDocIds.isEmpty
+          ? _ShareDownloadStage.downloadComplete
+          : _ShareDownloadStage.partialFailure;
     });
   }
 
@@ -1052,14 +1209,7 @@ class _ShareDownloadScreenState extends ConsumerState<ShareDownloadScreen> {
           primaryLabel: 'Share Export',
           onPrimary: () => _openNativeShareSheet(docs, totalStr),
           secondaryLabel: 'Save to Device',
-          onSecondary: () async {
-            final folder = await showChooseSaveLocationSheet(context);
-            if (!mounted || folder == null) return;
-            setState(() {
-              _selectedSaveLocation = folder;
-              _stage = _ShareDownloadStage.downloadComplete;
-            });
-          },
+          onSecondary: () => _saveExportReadyToDevice(docs),
         ),
       _ShareDownloadStage.downloadComplete => _CenteredStatusCard(
           icon: LucideIcons.circleCheck,

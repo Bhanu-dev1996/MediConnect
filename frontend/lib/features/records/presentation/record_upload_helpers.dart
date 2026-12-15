@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -32,6 +34,7 @@ class UploadDraftFile {
     this.dimensionsLabel = '1280 × 960 px',
     this.isPasswordProtected = false,
     this.previewFailed = false,
+    this.bytes,
   });
 
   final String id;
@@ -48,6 +51,7 @@ class UploadDraftFile {
   final String dimensionsLabel;
   final bool isPasswordProtected;
   final bool previewFailed;
+  final Uint8List? bytes;
 
   bool get isPdf => extensionLabel.toUpperCase() == 'PDF';
   bool get hasValidationError =>
@@ -70,6 +74,7 @@ class UploadDraftFile {
     int? rotationTurns,
     String? cropAspect,
     bool? previewFailed,
+    Uint8List? bytes,
   }) {
     return UploadDraftFile(
       id: id,
@@ -86,7 +91,32 @@ class UploadDraftFile {
       dimensionsLabel: dimensionsLabel,
       isPasswordProtected: isPasswordProtected,
       previewFailed: previewFailed ?? this.previewFailed,
+      bytes: bytes ?? this.bytes,
     );
+  }
+
+  Uint8List resolveUploadBytes() {
+    if (bytes != null && bytes!.isNotEmpty) return bytes!;
+    if (isPdf) {
+      final cleanTitle = name.replaceAll(RegExp(r'[()\\]'), '');
+      return Uint8List.fromList(
+        ('%PDF-1.4\n'
+                '1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n'
+                '2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj\n'
+                '3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>endobj\n'
+                '4 0 obj<< /Length 44 >>stream\nBT /F1 12 Tf 40 720 Td ($cleanTitle) Tj ET\nendstream\nendobj\n'
+                'trailer<< /Root 1 0 R >>\n%%EOF\n')
+            .codeUnits,
+      );
+    }
+    return Uint8List.fromList(const [
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+      0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+      0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x60, 0x60, 0x60, 0xF8,
+      0x0F, 0x00, 0x01, 0x04, 0x01, 0x00, 0x94, 0xA9, 0xD3, 0xD4, 0x00, 0x00,
+      0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ]);
   }
 }
 
@@ -2421,9 +2451,9 @@ Future<List<UploadDraftFile>?> showSampleDeviceFilesDialog(
                           source: ImageSource.gallery,
                         );
                         if (picked != null && ctx.mounted) {
-                          final bytes = await picked.length();
-                          final sizeMb =
-                              (bytes / (1024 * 1024)).clamp(0.1, 15.0);
+                          final rawBytes = await picked.readAsBytes();
+                          final sizeMb = (rawBytes.length / (1024 * 1024))
+                              .clamp(0.05, 15.0);
                           final ext = picked.name.contains('.')
                               ? picked.name.split('.').last.toUpperCase()
                               : 'JPG';
@@ -2433,6 +2463,7 @@ Future<List<UploadDraftFile>?> showSampleDeviceFilesDialog(
                               name: picked.name,
                               extensionLabel: ext,
                               sizeMb: sizeMb,
+                              bytes: rawBytes,
                             ),
                           ]);
                         }
@@ -2754,8 +2785,9 @@ Future<List<UploadDraftFile>?> showPhotoGallerySelectorSheet(
                         source: ImageSource.gallery,
                       );
                       if (img != null && ctx.mounted) {
-                        final bytes = await img.length();
-                        final sizeMb = (bytes / (1024 * 1024)).clamp(0.1, 15.0);
+                        final rawBytes = await img.readAsBytes();
+                        final sizeMb =
+                            (rawBytes.length / (1024 * 1024)).clamp(0.05, 15.0);
                         final ext = img.name.contains('.')
                             ? img.name.split('.').last.toUpperCase()
                             : 'JPG';
@@ -2765,6 +2797,7 @@ Future<List<UploadDraftFile>?> showPhotoGallerySelectorSheet(
                             name: img.name,
                             extensionLabel: ext,
                             sizeMb: sizeMb,
+                            bytes: rawBytes,
                           ),
                         ]);
                       }

@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
+import 'package:mediconnect/data/providers/repository_providers.dart';
 import 'package:mediconnect/data/remote/api_mappers.dart';
 import 'package:mediconnect/domain/models/medical_record.dart';
 import 'package:mediconnect/features/auth/controllers/auth_controller.dart';
 import 'package:mediconnect/features/home/controllers/home_dashboard_providers.dart';
 import 'package:mediconnect/features/records/controllers/records_controller.dart';
+import 'package:mediconnect/features/records/presentation/file_save_helper.dart';
 import 'package:mediconnect/features/records/presentation/record_filter_sort_sheets.dart';
 import 'package:mediconnect/features/records/presentation/records_sheets.dart';
 import 'package:mediconnect/features/records/presentation/records_style.dart';
@@ -37,6 +40,7 @@ class _AllMedicalRecordsScreenState
   RecordSortOption _sortOrder = RecordSortOption.newest;
   bool _isGridView = false;
   bool _isSelectionMode = false;
+  bool _bulkBusy = false;
 
   @override
   void initState() {
@@ -158,6 +162,138 @@ class _AllMedicalRecordsScreenState
     }
   }
 
+  Future<void> _handleBulkDownload(List<MedicalRecord> currentList) async {
+    if (_bulkBusy) return;
+    final targets =
+        currentList.where((r) => _selectedIds.contains(r.id)).toList();
+    if (targets.isEmpty) return;
+
+    if (targets.length == 1) {
+      _exitSelectionMode();
+      context.push('/records/${targets.first.id}/share?mode=download');
+      return;
+    }
+
+    setState(() => _bulkBusy = true);
+    var savedCount = 0;
+    try {
+      final ctrl = ref.read(recordsControllerProvider.notifier);
+      final repo = ref.read(medicalRecordRepositoryProvider);
+      for (final rec in targets) {
+        final hydrated = rec.attachments.isNotEmpty
+            ? rec
+            : (await repo.getRecordById(rec.id)) ?? rec;
+        final attIds = hydrated.attachments.map((e) => e.id).toList();
+        if (attIds.isEmpty) continue;
+        final cleanName = hydrated.title
+            .replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_')
+            .replaceAll(RegExp(r'^_+|_+$'), '');
+        final archiveName =
+            cleanName.isEmpty ? 'record-${hydrated.id}' : cleanName;
+        final zipBytes = await ctrl.exportRecordZip(
+          recordId: hydrated.id,
+          attachmentIds: attIds,
+          includeSummary: true,
+          includeProvider: true,
+          includeNotes: true,
+          includeTags: true,
+          fileName: archiveName,
+        );
+        await saveBytesToDevice(
+          bytes: zipBytes,
+          fileName: '$archiveName.zip',
+          mimeType: 'application/zip',
+        );
+        savedCount += 1;
+      }
+      if (!mounted) return;
+      _exitSelectionMode();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            savedCount > 0
+                ? 'Downloaded $savedCount ${savedCount == 1 ? 'record archive' : 'record archives'}.'
+                : 'No downloadable attachments found in selected records.',
+          ),
+        ),
+      );
+    } on AppException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: AppColors.error),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _bulkBusy = false);
+      }
+    }
+  }
+
+  Future<void> _handleBulkShare(List<MedicalRecord> currentList) async {
+    if (_bulkBusy) return;
+    final targets =
+        currentList.where((r) => _selectedIds.contains(r.id)).toList();
+    if (targets.isEmpty) return;
+
+    if (targets.length == 1) {
+      _exitSelectionMode();
+      context.push('/records/${targets.first.id}/share?mode=share');
+      return;
+    }
+
+    setState(() => _bulkBusy = true);
+    try {
+      final repo = ref.read(medicalRecordRepositoryProvider);
+      final apiUri = Uri.parse(ref.read(apiClientProvider).dio.options.baseUrl);
+      final origin =
+          '${apiUri.scheme}://${apiUri.host}${apiUri.hasPort ? ':${apiUri.port}' : ''}';
+      final lines = <String>[];
+      var linkCount = 0;
+
+      for (final rec in targets) {
+        final hydrated = rec.attachments.isNotEmpty
+            ? rec
+            : (await repo.getRecordById(rec.id)) ?? rec;
+        for (final att in hydrated.attachments) {
+          final access = await repo.requestAttachmentAccess(
+            recordId: hydrated.id,
+            attachmentId: att.id,
+            purpose: 'share',
+          );
+          final fullUrl = access.accessUrl.startsWith('http')
+              ? access.accessUrl
+              : '$origin${access.accessUrl}';
+          lines.add('${hydrated.title} (${att.originalFilename}): $fullUrl');
+          linkCount += 1;
+        }
+      }
+
+      if (lines.isNotEmpty) {
+        await Clipboard.setData(ClipboardData(text: lines.join('\n')));
+      }
+      if (!mounted) return;
+      _exitSelectionMode();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            linkCount > 0
+                ? 'Copied $linkCount secure share ${linkCount == 1 ? 'link' : 'links'} for ${targets.length} records to clipboard.'
+                : 'No shareable attachments found in selected records.',
+          ),
+        ),
+      );
+    } on AppException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: AppColors.error),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _bulkBusy = false);
+      }
+    }
+  }
+
   Future<void> _showFilterBottomSheet(List<MedicalRecord> allRecords) async {
     final updated = await showRecordFiltersSheet(
       context,
@@ -245,24 +381,8 @@ class _AllMedicalRecordsScreenState
       bottomNavigationBar: _isSelectionMode
           ? _BulkActionsBottomBar(
               selectedCount: _selectedIds.length,
-              onDownload: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Prepared ${_selectedIds.length} record summaries for download.',
-                    ),
-                  ),
-                );
-              },
-              onShare: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Generated simulated secure share bundle for ${_selectedIds.length} records.',
-                    ),
-                  ),
-                );
-              },
+              onDownload: () => _handleBulkDownload(filteredRecords),
+              onShare: () => _handleBulkShare(filteredRecords),
               onDelete: () => _handleBulkDelete(filteredRecords),
             )
           : null,

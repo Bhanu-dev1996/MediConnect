@@ -32,6 +32,19 @@ class Settings(BaseSettings):
     resend_api_key: str = ""
     brevo_api_key: str = ""
 
+    # Optional Supabase Storage bucket persistence for medical record attachments
+    supabase_url: str = ""
+    supabase_service_role_key: str = ""
+    supabase_storage_bucket: str = "medical-records"
+
+    @property
+    def has_supabase_storage(self) -> bool:
+        return bool(
+            self.supabase_url.strip()
+            and self.supabase_service_role_key.strip()
+            and self.supabase_storage_bucket.strip()
+        )
+
     @property
     def cors_origin_list(self) -> list[str]:
         if self.cors_origins.strip() == "*":

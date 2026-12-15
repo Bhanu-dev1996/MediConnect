@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/data/providers/repository_providers.dart';
@@ -287,6 +289,86 @@ class RecordsController extends AsyncNotifier<List<MedicalRecord>> {
     final updated =
         await ref.read(medicalRecordRepositoryProvider).updateRecord(record);
     ref.invalidate(recordDetailProvider(record.id));
+    ref.invalidate(storageSummaryProvider);
+    await ref.read(allPatientRecordsProvider.notifier).refresh();
+    return updated;
+  }
+
+  Future<MedicalRecord> uploadAndFinalizeRecord({
+    required String clientSubmissionId,
+    required String title,
+    required RecordCategory category,
+    required DateTime recordDate,
+    required String doctorName,
+    required String facilityName,
+    required String notes,
+    required List<String> tags,
+    required List<UploadAttachmentPayload> attachments,
+    void Function(int fileIndex, int totalFiles, double progress)? onProgress,
+  }) async {
+    final patient = ref.read(authControllerProvider).value;
+    if (patient == null) {
+      throw const AppException(
+        'Please sign in to add a medical record.',
+        type: AppErrorType.unauthorized,
+      );
+    }
+    final created =
+        await ref.read(medicalRecordRepositoryProvider).uploadAndCreateRecord(
+              patientId: patient.id,
+              clientSubmissionId: clientSubmissionId,
+              title: title,
+              category: category,
+              recordDate: recordDate,
+              doctorName: doctorName,
+              facilityName: facilityName,
+              notes: notes,
+              tags: tags,
+              attachments: attachments,
+              onProgress: onProgress,
+            );
+    ref.invalidate(storageSummaryProvider);
+    ref.invalidate(incompleteUploadSessionsProvider);
+    await ref.read(allPatientRecordsProvider.notifier).refresh();
+    return created;
+  }
+
+  Future<MedicalRecord> patchRecordMetadata({
+    required String recordId,
+    required int expectedVersion,
+    required String title,
+    required RecordCategory category,
+    required DateTime recordDate,
+    required String doctorName,
+    required String facilityName,
+    required String notes,
+    required List<String> tags,
+    List<String>? attachmentOrderIds,
+    List<String> removedAttachmentIds = const [],
+    List<UploadAttachmentPayload> newAttachments = const [],
+    String? clientSubmissionId,
+    void Function(int fileIndex, int totalFiles, double progress)?
+        onUploadProgress,
+  }) async {
+    final updated =
+        await ref.read(medicalRecordRepositoryProvider).patchRecordMetadata(
+              recordId: recordId,
+              expectedVersion: expectedVersion,
+              title: title,
+              category: category,
+              recordDate: recordDate,
+              doctorName: doctorName,
+              facilityName: facilityName,
+              notes: notes,
+              tags: tags,
+              attachmentOrderIds: attachmentOrderIds,
+              removedAttachmentIds: removedAttachmentIds,
+              newAttachments: newAttachments,
+              clientSubmissionId: clientSubmissionId,
+              onUploadProgress: onUploadProgress,
+            );
+    ref.invalidate(recordDetailProvider(recordId));
+    ref.invalidate(storageSummaryProvider);
     await ref.read(allPatientRecordsProvider.notifier).refresh();
     return updated;
   }
@@ -294,10 +376,79 @@ class RecordsController extends AsyncNotifier<List<MedicalRecord>> {
   Future<void> deleteRecord(String recordId) async {
     await ref.read(medicalRecordRepositoryProvider).deleteRecord(recordId);
     ref.invalidate(recordDetailProvider(recordId));
+    ref.invalidate(storageSummaryProvider);
+    ref.invalidate(pendingCleanupProvider);
     await ref.read(allPatientRecordsProvider.notifier).refresh();
   }
 
+  Future<DeletionRequestStatus> deleteRecordAsync(String recordId) async {
+    final res = await ref
+        .read(medicalRecordRepositoryProvider)
+        .deleteRecordAsync(recordId);
+    ref.invalidate(recordDetailProvider(recordId));
+    ref.invalidate(storageSummaryProvider);
+    ref.invalidate(pendingCleanupProvider);
+    await ref.read(allPatientRecordsProvider.notifier).refresh();
+    return res;
+  }
+
+  Future<DeletionRequestStatus> reconcileDeletionRequest(
+    String requestId,
+  ) async {
+    final res = await ref
+        .read(medicalRecordRepositoryProvider)
+        .reconcileDeletionRequest(requestId);
+    ref.invalidate(storageSummaryProvider);
+    ref.invalidate(pendingCleanupProvider);
+    return res;
+  }
+
+  Future<void> cancelUploadSession(String sessionId) async {
+    await ref
+        .read(medicalRecordRepositoryProvider)
+        .cancelUploadSession(sessionId);
+    ref.invalidate(storageSummaryProvider);
+    ref.invalidate(incompleteUploadSessionsProvider);
+  }
+
+  Future<Uint8List> downloadAttachmentBytes({
+    required String recordId,
+    required String attachmentId,
+    String purpose = 'download',
+  }) async {
+    final repo = ref.read(medicalRecordRepositoryProvider);
+    final access = await repo.requestAttachmentAccess(
+      recordId: recordId,
+      attachmentId: attachmentId,
+      purpose: purpose,
+    );
+    return repo.downloadAttachmentBytes(access.accessUrl);
+  }
+
+  Future<Uint8List> exportRecordZip({
+    required String recordId,
+    required List<String> attachmentIds,
+    bool includeSummary = false,
+    bool includeProvider = false,
+    bool includeNotes = false,
+    bool includeTags = false,
+    String fileName = 'healora-export',
+  }) {
+    return ref.read(medicalRecordRepositoryProvider).exportRecordZip(
+          recordId: recordId,
+          attachmentIds: attachmentIds,
+          includeSummary: includeSummary,
+          includeProvider: includeProvider,
+          includeNotes: includeNotes,
+          includeTags: includeTags,
+          fileName: fileName,
+        );
+  }
+
   Future<void> refresh({bool preserveOnError = false}) async {
+    ref.invalidate(storageSummaryProvider);
+    ref.invalidate(pendingCleanupProvider);
+    ref.invalidate(incompleteUploadSessionsProvider);
     await ref
         .read(allPatientRecordsProvider.notifier)
         .refresh(preserveOnError: preserveOnError);
@@ -308,6 +459,28 @@ final recordDetailProvider = FutureProvider.family<MedicalRecord?, String>(
   (ref, recordId) =>
       ref.read(medicalRecordRepositoryProvider).getRecordById(recordId),
   retry: (_, _) => null,
+);
+
+final storageSummaryProvider =
+    FutureProvider.autoDispose<Phase6StorageSummary>(
+  (ref) => ref.read(medicalRecordRepositoryProvider).fetchStorageSummary(),
+);
+
+final storageBreakdownProvider =
+    FutureProvider.autoDispose.family<List<StorageBreakdownItem>, String>(
+  (ref, groupBy) =>
+      ref.read(medicalRecordRepositoryProvider).fetchStorageBreakdown(groupBy),
+);
+
+final pendingCleanupProvider =
+    FutureProvider.autoDispose<List<DeletionRequestStatus>>(
+  (ref) => ref.read(medicalRecordRepositoryProvider).fetchPendingCleanup(),
+);
+
+final incompleteUploadSessionsProvider =
+    FutureProvider.autoDispose<List<IncompleteUploadSession>>(
+  (ref) =>
+      ref.read(medicalRecordRepositoryProvider).fetchIncompleteUploadSessions(),
 );
 
 class RecordStorageSummary {
@@ -334,6 +507,9 @@ class RecordStorageSummary {
 }
 
 double estimateRecordSizeMb(MedicalRecord record) {
+  if (record.totalSizeBytes > 0) {
+    return record.totalSizeBytes / 1000000.0;
+  }
   final attachment = (record.attachmentLabel ?? '').trim().toLowerCase();
   if (attachment.isEmpty) return 0.4;
   if (attachment.endsWith('.jpg') ||

@@ -33,8 +33,6 @@ class _StorageDocumentsScreenState
   bool _showTipsCard = false;
 
   _CleanupStage _cleanupStage = _CleanupStage.pending;
-  double _pendingCleanupMb = 0.0;
-  bool _hasIncompleteUpload = false;
   double _deviceCacheMb = 6.4;
   bool _tempFilesClearedBanner = false;
   bool _cancellingIncomplete = false;
@@ -45,6 +43,20 @@ class _StorageDocumentsScreenState
   List<StorageDocumentEntry> _extractDocs(List<MedicalRecord> records) {
     final list = <StorageDocumentEntry>[];
     for (final r in records) {
+      if (r.attachments.isNotEmpty) {
+        for (final att in r.attachments) {
+          list.add(
+            StorageDocumentEntry(
+              id: att.id,
+              fileName: att.originalFilename,
+              record: r,
+              extensionLabel: att.extensionLabel,
+              sizeMb: att.sizeMb.clamp(0.01, 100.0),
+            ),
+          );
+        }
+        continue;
+      }
       final raw = (r.attachmentLabel ?? '').trim();
       final totalMb = estimateRecordSizeMb(r);
       if (raw.isEmpty) {
@@ -108,52 +120,79 @@ class _StorageDocumentsScreenState
     });
   }
 
-  Future<void> _handleCheckCleanupStatus() async {
+  Future<void> _handleCheckCleanupStatus(
+    List<DeletionRequestStatus> deletions,
+  ) async {
+    final pending = deletions.where((d) => d.status != 'completed').toList();
+    if (pending.isEmpty) return;
     setState(() => _cleanupStage = _CleanupStage.processing);
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    if (!mounted) return;
-    setState(() {
-      _cleanupStage = _CleanupStage.completed;
-      _pendingCleanupMb = 0.0;
-    });
-  }
-
-  Future<void> _openCleanupDetails() async {
-    final statusLabel = switch (_cleanupStage) {
-      _CleanupStage.pending => 'Pending',
-      _CleanupStage.processing => 'Processing',
-      _CleanupStage.delayed => 'Delayed',
-      _CleanupStage.completed => 'Completed',
-    };
-    final refresh = await showCleanupDetailsSheet(
-      context,
-      statusLabel: statusLabel,
-      stagedDocuments: _cleanupStage == _CleanupStage.completed ? 0 : 1,
-      deletedDocuments: _cleanupStage == _CleanupStage.completed ? 1 : 0,
-      remainingDocuments: _cleanupStage == _CleanupStage.completed ? 0 : 1,
-      releasedMb: _cleanupStage == _CleanupStage.completed ? 3.2 : 0.0,
-      remainingMb: _pendingCleanupMb,
-    );
-    if (refresh && mounted) {
-      await _handleCheckCleanupStatus();
+    try {
+      for (final d in pending) {
+        await ref
+            .read(recordsControllerProvider.notifier)
+            .reconcileDeletionRequest(d.requestId);
+      }
+      if (!mounted) return;
+      setState(() => _cleanupStage = _CleanupStage.completed);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _cleanupStage = _CleanupStage.delayed);
     }
   }
 
-  Future<void> _handleCancelIncompleteUpload() async {
+  Future<void> _openCleanupDetails(
+    List<DeletionRequestStatus> deletions,
+    double pendingCleanupMb,
+  ) async {
+    final latest = deletions.isNotEmpty ? deletions.first : null;
+    final statusLabel = latest != null
+        ? (latest.status[0].toUpperCase() + latest.status.substring(1))
+        : switch (_cleanupStage) {
+            _CleanupStage.pending => 'Pending',
+            _CleanupStage.processing => 'Processing',
+            _CleanupStage.delayed => 'Delayed',
+            _CleanupStage.completed => 'Completed',
+          };
+    final refresh = await showCleanupDetailsSheet(
+      context,
+      statusLabel: statusLabel,
+      stagedDocuments: latest?.stagedDocuments ?? 0,
+      deletedDocuments: latest?.deletedDocuments ?? 0,
+      remainingDocuments: latest?.remainingDocuments ?? 0,
+      releasedMb: (latest?.releasedBytes ?? 0) / 1000000.0,
+      remainingMb: pendingCleanupMb,
+    );
+    if (refresh && mounted) {
+      await _handleCheckCleanupStatus(deletions);
+    }
+  }
+
+  Future<void> _handleCancelIncompleteUpload(
+    List<IncompleteUploadSession> sessions,
+  ) async {
+    if (sessions.isEmpty) return;
     final confirmed = await showCancelIncompleteUploadSheet(context);
     if (!mounted || !confirmed) return;
     setState(() => _cancellingIncomplete = true);
-    await Future<void>.delayed(const Duration(milliseconds: 450));
-    if (!mounted) return;
-    setState(() {
-      _cancellingIncomplete = false;
-      _hasIncompleteUpload = false;
-    });
+    try {
+      for (final s in sessions) {
+        await ref
+            .read(recordsControllerProvider.notifier)
+            .cancelUploadSession(s.id);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _cancellingIncomplete = false);
+      }
+    }
   }
 
   Future<void> _openFreeUpSpace({
     required List<StorageDocumentEntry> docs,
     required int recordsCount,
+    required bool hasIncompleteUpload,
+    required double pendingCleanupMb,
+    required List<DeletionRequestStatus> deletions,
   }) async {
     final largeDocs = docs.take(5).toList();
     final largeMb = largeDocs.fold<double>(0.0, (s, d) => s + d.sizeMb);
@@ -162,8 +201,8 @@ class _StorageDocumentsScreenState
       largeCount: docs.length,
       largeMb: largeMb,
       activeRecordsCount: recordsCount,
-      hasIncompleteUploads: _hasIncompleteUpload,
-      pendingCleanupMb: _pendingCleanupMb,
+      hasIncompleteUploads: hasIncompleteUpload,
+      pendingCleanupMb: pendingCleanupMb,
       deviceCacheMb: _deviceCacheMb,
     );
     if (!mounted || action == null) return;
@@ -186,7 +225,7 @@ class _StorageDocumentsScreenState
             duration: const Duration(milliseconds: 280),
           );
         } else {
-          await _openCleanupDetails();
+          await _openCleanupDetails(deletions, pendingCleanupMb);
         }
       case FreeUpSpaceAction.clearTemporaryFiles:
         await _handleClearTempFiles();
@@ -199,6 +238,16 @@ class _StorageDocumentsScreenState
     final bgColor = isDark ? AppColors.darkBackground : const Color(0xFFF6F8FA);
     final isOffline = ref.watch(dashboardOfflineProvider);
     final recordsAsync = ref.watch(allPatientRecordsProvider);
+    final summaryAsync = ref.watch(storageSummaryProvider);
+    final cleanupAsync = ref.watch(pendingCleanupProvider);
+    final incompleteAsync = ref.watch(incompleteUploadSessionsProvider);
+
+    final liveSummary = summaryAsync.value;
+    final liveDeletions = cleanupAsync.value ?? const [];
+    final liveIncomplete = incompleteAsync.value ?? const [];
+    final pendingCleanupMb =
+        (liveSummary?.pendingCleanupBytes ?? 0) / 1000000.0;
+    final hasIncompleteUpload = liveIncomplete.isNotEmpty;
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -208,16 +257,19 @@ class _StorageDocumentsScreenState
             recordsAsync.when(
               data: (records) {
                 final storage = computeRecordStorage(records);
-                final available = (_cloudLimitMb -
-                        storage.usedMb -
-                        _pendingCleanupMb)
-                    .clamp(0.0, _cloudLimitMb);
+                final activeMb = liveSummary != null
+                    ? (liveSummary.activeDocumentBytes / 1000000.0)
+                    : storage.usedMb;
+                final available = liveSummary != null
+                    ? (liveSummary.availableBytes / 1000000.0)
+                    : (_cloudLimitMb - activeMb - pendingCleanupMb)
+                        .clamp(0.0, _cloudLimitMb);
                 return _StorageHeaderBar(
                   onBack: () => context.pop(),
                   onInfo: () => showAboutYourStorageSheet(
                     context,
-                    activeMb: storage.usedMb,
-                    pendingCleanupMb: _pendingCleanupMb,
+                    activeMb: activeMb,
+                    pendingCleanupMb: pendingCleanupMb,
                     availableMb: available,
                     deviceCacheMb: _deviceCacheMb,
                   ),
@@ -243,12 +295,17 @@ class _StorageDocumentsScreenState
                 data: (records) {
                   final docs = _extractDocs(records);
                   final storage = computeRecordStorage(records);
-                  final totalUsed =
-                      (storage.usedMb + _pendingCleanupMb).clamp(0.0, 999.0);
-                  final available =
-                      (_cloudLimitMb - totalUsed).clamp(0.0, _cloudLimitMb);
+                  final activeMb = liveSummary != null
+                      ? (liveSummary.activeDocumentBytes / 1000000.0)
+                      : storage.usedMb;
+                  final totalUsed = liveSummary != null
+                      ? (liveSummary.usedBytes / 1000000.0)
+                      : (activeMb + pendingCleanupMb).clamp(0.0, 999.0);
+                  final available = liveSummary != null
+                      ? (liveSummary.availableBytes / 1000000.0)
+                      : (_cloudLimitMb - totalUsed).clamp(0.0, _cloudLimitMb);
 
-                  if (records.isEmpty) {
+                  if (records.isEmpty && pendingCleanupMb == 0) {
                     return _buildEmptyState(
                       context,
                       available: _cloudLimitMb,
@@ -263,7 +320,11 @@ class _StorageDocumentsScreenState
                       context,
                       records: records,
                       docs: docs,
-                      storage: storage,
+                      activeMb: activeMb,
+                      pendingCleanupMb: pendingCleanupMb,
+                      hasIncompleteUpload: hasIncompleteUpload,
+                      deletions: liveDeletions,
+                      incompleteSessions: liveIncomplete,
                       totalUsed: totalUsed,
                       available: available,
                       isOffline: isOffline,
@@ -274,7 +335,11 @@ class _StorageDocumentsScreenState
                     context,
                     records: records,
                     docs: docs,
-                    storage: storage,
+                    activeMb: activeMb,
+                    pendingCleanupMb: pendingCleanupMb,
+                    hasIncompleteUpload: hasIncompleteUpload,
+                    deletions: liveDeletions,
+                    incompleteSessions: liveIncomplete,
                     totalUsed: totalUsed,
                     available: available,
                     isOffline: isOffline,
@@ -395,7 +460,11 @@ class _StorageDocumentsScreenState
     BuildContext context, {
     required List<MedicalRecord> records,
     required List<StorageDocumentEntry> docs,
-    required RecordStorageSummary storage,
+    required double activeMb,
+    required double pendingCleanupMb,
+    required bool hasIncompleteUpload,
+    required List<DeletionRequestStatus> deletions,
+    required List<IncompleteUploadSession> incompleteSessions,
     required double totalUsed,
     required double available,
     required bool isOffline,
@@ -413,8 +482,8 @@ class _StorageDocumentsScreenState
                 const SizedBox(height: 12),
               ],
               _StorageHeroCard(
-                activeMb: storage.usedMb,
-                pendingMb: _pendingCleanupMb,
+                activeMb: activeMb,
+                pendingMb: pendingCleanupMb,
                 limitMb: _cloudLimitMb,
                 availableMb: available,
               ),
@@ -427,10 +496,11 @@ class _StorageDocumentsScreenState
                 recordCount: records.length,
                 docCount: docs.length,
                 availableMb: available,
-                pendingMb: _pendingCleanupMb,
+                pendingMb: pendingCleanupMb,
                 onRecordsTap: () => context.push('/records/all'),
                 onDocsTap: () => _openLargeDocuments(docs),
-                onPendingTap: _openCleanupDetails,
+                onPendingTap: () =>
+                    _openCleanupDetails(deletions, pendingCleanupMb),
               ),
               const SizedBox(height: 12),
               _QuickManagementGrid(
@@ -440,13 +510,16 @@ class _StorageDocumentsScreenState
                 onFreeUpSpace: () => _openFreeUpSpace(
                   docs: docs,
                   recordsCount: records.length,
+                  hasIncompleteUpload: hasIncompleteUpload,
+                  pendingCleanupMb: pendingCleanupMb,
+                  deletions: deletions,
                 ),
               ),
               const SizedBox(height: 16),
               _StorageBreakdownCard(
                 records: records,
                 docs: docs,
-                activeMb: storage.usedMb,
+                activeMb: activeMb,
                 mode: _breakdownMode,
                 showAllCategories: _showAllCategories,
                 onModeChanged: (m) => setState(() => _breakdownMode = m),
@@ -466,24 +539,28 @@ class _StorageDocumentsScreenState
                 onViewAll: () => context.push('/records/all'),
                 onRecordTap: (r) => context.push('/records/${r.id}'),
               ),
-              if (_pendingCleanupMb > 0 ||
+              if (pendingCleanupMb > 0 ||
                   _cleanupStage == _CleanupStage.completed) ...[
                 const SizedBox(height: 16),
                 _PendingCleanupCard(
                   key: _pendingKey,
-                  stage: _cleanupStage,
-                  pendingMb: _pendingCleanupMb,
-                  onCheckStatus: _handleCheckCleanupStatus,
-                  onViewDetails: _openCleanupDetails,
+                  stage: pendingCleanupMb > 0
+                      ? _CleanupStage.pending
+                      : _cleanupStage,
+                  pendingMb: pendingCleanupMb,
+                  onCheckStatus: () => _handleCheckCleanupStatus(deletions),
+                  onViewDetails: () =>
+                      _openCleanupDetails(deletions, pendingCleanupMb),
                 ),
               ],
-              if (_hasIncompleteUpload) ...[
+              if (hasIncompleteUpload) ...[
                 const SizedBox(height: 16),
                 _IncompleteUploadsCard(
                   key: _incompleteKey,
                   cancelling: _cancellingIncomplete,
                   onResume: () => context.push('/records/upload'),
-                  onCancel: _handleCancelIncompleteUpload,
+                  onCancel: () =>
+                      _handleCancelIncompleteUpload(incompleteSessions),
                 ),
               ],
               const SizedBox(height: 16),
@@ -512,7 +589,11 @@ class _StorageDocumentsScreenState
     BuildContext context, {
     required List<MedicalRecord> records,
     required List<StorageDocumentEntry> docs,
-    required RecordStorageSummary storage,
+    required double activeMb,
+    required double pendingCleanupMb,
+    required bool hasIncompleteUpload,
+    required List<DeletionRequestStatus> deletions,
+    required List<IncompleteUploadSession> incompleteSessions,
     required double totalUsed,
     required double available,
     required bool isOffline,
@@ -538,8 +619,8 @@ class _StorageDocumentsScreenState
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _StorageHeroCard(
-                          activeMb: storage.usedMb,
-                          pendingMb: _pendingCleanupMb,
+                          activeMb: activeMb,
+                          pendingMb: pendingCleanupMb,
                           limitMb: _cloudLimitMb,
                           availableMb: available,
                         ),
@@ -551,7 +632,7 @@ class _StorageDocumentsScreenState
                         _StorageBreakdownCard(
                           records: records,
                           docs: docs,
-                          activeMb: storage.usedMb,
+                          activeMb: activeMb,
                           mode: _breakdownMode,
                           showAllCategories: _showAllCategories,
                           onModeChanged: (m) =>
@@ -574,10 +655,11 @@ class _StorageDocumentsScreenState
                           recordCount: records.length,
                           docCount: docs.length,
                           availableMb: available,
-                          pendingMb: _pendingCleanupMb,
+                          pendingMb: pendingCleanupMb,
                           onRecordsTap: () => context.push('/records/all'),
                           onDocsTap: () => _openLargeDocuments(docs),
-                          onPendingTap: _openCleanupDetails,
+                          onPendingTap: () =>
+                              _openCleanupDetails(deletions, pendingCleanupMb),
                         ),
                         const SizedBox(height: 12),
                         _QuickManagementGrid(
@@ -587,6 +669,9 @@ class _StorageDocumentsScreenState
                           onFreeUpSpace: () => _openFreeUpSpace(
                             docs: docs,
                             recordsCount: records.length,
+                            hasIncompleteUpload: hasIncompleteUpload,
+                            pendingCleanupMb: pendingCleanupMb,
+                            deletions: deletions,
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -601,6 +686,31 @@ class _StorageDocumentsScreenState
                           onRecordTap: (r) =>
                               context.push('/records/${r.id}'),
                         ),
+                        if (pendingCleanupMb > 0 ||
+                            _cleanupStage == _CleanupStage.completed) ...[
+                          const SizedBox(height: 16),
+                          _PendingCleanupCard(
+                            key: _pendingKey,
+                            stage: pendingCleanupMb > 0
+                                ? _CleanupStage.pending
+                                : _cleanupStage,
+                            pendingMb: pendingCleanupMb,
+                            onCheckStatus: () =>
+                                _handleCheckCleanupStatus(deletions),
+                            onViewDetails: () =>
+                                _openCleanupDetails(deletions, pendingCleanupMb),
+                          ),
+                        ],
+                        if (hasIncompleteUpload) ...[
+                          const SizedBox(height: 16),
+                          _IncompleteUploadsCard(
+                            key: _incompleteKey,
+                            cancelling: _cancellingIncomplete,
+                            onResume: () => context.push('/records/upload'),
+                            onCancel: () =>
+                                _handleCancelIncompleteUpload(incompleteSessions),
+                          ),
+                        ],
                         const SizedBox(height: 16),
                         _DeviceStorageCard(
                           cacheMb: _deviceCacheMb,

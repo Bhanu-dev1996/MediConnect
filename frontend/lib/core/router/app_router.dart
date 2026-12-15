@@ -336,6 +336,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         parentNavigatorKey: _rootNavigatorKey,
                         builder: (context, state) => RecordDocumentViewerScreen(
                           recordId: state.pathParameters['id']!,
+                          initialAttachmentId:
+                              state.uri.queryParameters['attachmentId'],
                         ),
                       ),
                       GoRoute(

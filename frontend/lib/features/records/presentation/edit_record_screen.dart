@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/errors/app_exception.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
+import 'package:mediconnect/data/providers/repository_providers.dart';
 import 'package:mediconnect/domain/models/medical_record.dart';
 import 'package:mediconnect/features/home/controllers/home_dashboard_providers.dart';
 import 'package:mediconnect/features/records/controllers/records_controller.dart';
@@ -187,6 +188,22 @@ class _EditRecordScreenState extends ConsumerState<EditRecordScreen> {
   }
 
   List<_EditAttachmentItem> _parseExistingAttachments(MedicalRecord record) {
+    if (record.attachments.isNotEmpty) {
+      return record.attachments.map((att) {
+        return _EditAttachmentItem(
+          badgeState: _AttachmentBadgeState.existing,
+          draft: UploadDraftFile(
+            id: att.id,
+            name: att.originalFilename,
+            extensionLabel: att.extensionLabel,
+            sizeMb: att.sizeMb.clamp(0.05, 50.0),
+            pageCount: att.isPdf ? 2 : 1,
+            sourceLabel: 'Existing',
+          ),
+        );
+      }).toList();
+    }
+
     final label = (record.attachmentLabel ?? '').trim();
     if (label.isEmpty) {
       return [
@@ -615,57 +632,90 @@ class _EditRecordScreenState extends ConsumerState<EditRecordScreen> {
     });
 
     try {
-      await Future<void>.delayed(const Duration(milliseconds: 220));
-      if (!mounted) return;
-
-      final uploadCount = _newAttachmentCount;
-      if (uploadCount > 0) {
-        for (var i = 1; i <= uploadCount; i++) {
-          if (!mounted) return;
-          setState(() {
-            _saveStage = _SaveOverlayStage.uploadingFiles;
-            _uploadingFileIndex = i;
-            _uploadProgress = 0.45;
-          });
-          await Future<void>.delayed(const Duration(milliseconds: 240));
-          if (!mounted) return;
-          setState(() {
-            _uploadProgress = 1.0;
-          });
-          await Future<void>.delayed(const Duration(milliseconds: 120));
-        }
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _saveStage = _SaveOverlayStage.finalizing;
-      });
-      await Future<void>.delayed(const Duration(milliseconds: 240));
-
-      final activeNames = _validActiveAttachments
-          .map((e) => e.draft.name.trim())
-          .where((e) => e.isNotEmpty)
+      final existingAttIds = base.attachments.map((e) => e.id).toSet();
+      final removedIds = _attachments
+          .where((item) =>
+              item.isPendingRemoval && existingAttIds.contains(item.draft.id))
+          .map((e) => e.draft.id)
           .toList();
-
-      final updated = base.copyWith(
-        title: _titleController.text.trim(),
-        category: _selectedCategory,
-        providerName: _providerController.text.trim(),
-        facilityName: _facilityController.text.trim(),
-        recordedDate: _selectedDate,
-        summary: _composeSummary(_notesController.text, _tags),
-        attachmentLabel: activeNames.join(', '),
+      final orderedExistingIds = _validActiveAttachments
+          .where((item) => existingAttIds.contains(item.draft.id))
+          .map((e) => e.draft.id)
+          .toList();
+      final readyNewAttachments = _validActiveAttachments
+          .where((item) => item.isReadyToUpload)
+          .toList();
+      final newPayloads = List<UploadAttachmentPayload>.generate(
+        readyNewAttachments.length,
+        (i) {
+          final draft = readyNewAttachments[i].draft;
+          final ext = draft.extensionLabel.toUpperCase();
+          final mimeType = switch (ext) {
+            'PDF' => 'application/pdf',
+            'PNG' => 'image/png',
+            'WEBP' => 'image/webp',
+            _ => 'image/jpeg',
+          };
+          return UploadAttachmentPayload(
+            clientAttachmentId: draft.id,
+            fileName: draft.name,
+            mimeType: mimeType,
+            bytes: draft.resolveUploadBytes(),
+            displayOrder: orderedExistingIds.length + i,
+          );
+        },
       );
 
-      final saved =
-          await ref.read(recordsControllerProvider.notifier).updateRecord(updated);
+      if (newPayloads.isEmpty && mounted) {
+        setState(() {
+          _saveStage = _SaveOverlayStage.finalizing;
+        });
+      }
+
+      final submissionId = newPayloads.isEmpty
+          ? null
+          : 'edit-${base.id}-${DateTime.now().millisecondsSinceEpoch}';
+
+      final saved = await ref
+          .read(recordsControllerProvider.notifier)
+          .patchRecordMetadata(
+            recordId: base.id,
+            expectedVersion: base.version,
+            title: _titleController.text.trim(),
+            category: _selectedCategory,
+            recordDate: _selectedDate,
+            doctorName: _providerController.text.trim(),
+            facilityName: _facilityController.text.trim(),
+            notes: _notesController.text.trim(),
+            tags: List<String>.from(_tags),
+            attachmentOrderIds:
+                orderedExistingIds.isNotEmpty ? orderedExistingIds : null,
+            removedAttachmentIds: removedIds,
+            newAttachments: newPayloads,
+            clientSubmissionId: submissionId,
+            onUploadProgress: (fileIndex, totalFiles, progress) {
+              if (!mounted) return;
+              setState(() {
+                _uploadingFileIndex = fileIndex;
+                _uploadingFileCount = totalFiles;
+                _uploadProgress = progress.clamp(0.0, 1.0);
+                if (totalFiles > 0 &&
+                    fileIndex >= totalFiles &&
+                    progress >= 1.0) {
+                  _saveStage = _SaveOverlayStage.finalizing;
+                } else {
+                  _saveStage = _SaveOverlayStage.uploadingFiles;
+                }
+              });
+            },
+          );
 
       if (!mounted) return;
       setState(() {
         _saving = false;
         _saveStage = _SaveOverlayStage.none;
         _showSuccessBanner = true;
-        _lastUpdatedTimestamp = DateTime.now();
+        _lastUpdatedTimestamp = saved.updatedAt ?? DateTime.now();
         _attachments = _attachments
             .where((item) => !item.isPendingRemoval && !item.hasError)
             .map(
@@ -686,6 +736,20 @@ class _EditRecordScreenState extends ConsumerState<EditRecordScreen> {
       });
     } on AppException catch (e) {
       if (!mounted) return;
+      if (e.type == AppErrorType.conflict) {
+        setState(() {
+          _saving = false;
+          _saveStage = _SaveOverlayStage.none;
+        });
+        ref.invalidate(recordDetailProvider(widget.recordId));
+        final latest = await ref
+            .read(medicalRecordRepositoryProvider)
+            .getRecordById(widget.recordId);
+        if (latest != null && mounted) {
+          await _promptConcurrentUpdate(latest);
+        }
+        return;
+      }
       if (e.type == AppErrorType.unauthorized) {
         setState(() {
           _saving = false;

@@ -16,12 +16,15 @@ from app.db.models import (
     FacilitySpecialty,
     FamilyMemberRecord,
     HealthReadingRecord,
+    MedicalRecordAttachmentRecord,
     MedicalRecordEntry,
     MedicationScheduleRecord,
     NotificationRecord,
+    PatientStorageQuotaRecord,
     PaymentInvoiceRecord,
     PrescriptionRecord,
     Profile,
+    RecordCategoryRecord,
     SpecialtyRecord,
     UserPreference,
 )
@@ -696,6 +699,78 @@ async def seed_demo_data(session: AsyncSession) -> None:
                     attachment_label="knee_xray_demo.pdf",
                 ),
             ]
+        )
+
+    # Seed Phase 6 canonical categories & attachment/quota rows
+    p6_categories = [
+        ("cat-rx", "prescription", "Prescriptions", "Medications & dosage orders", "pill", 1),
+        ("cat-lab", "lab_result", "Lab Reports", "Blood tests & clinical panels", "flaskConical", 2),
+        ("cat-img", "imaging", "Radiology", "X-rays, MRI, CT & ultrasound", "scanLine", 3),
+        ("cat-dis", "discharge_summary", "Discharge Summaries", "Hospital discharge & inpatient reports", "fileText", 4),
+        ("cat-vis", "visit_summary", "Consultation Notes", "Doctor consultation & visit summaries", "stethoscope", 5),
+        ("cat-vac", "vaccination", "Vaccinations", "Immunization & vaccine certificates", "syringe", 6),
+        ("cat-chk", "health_checkup", "Health Checkups", "Annual wellness & preventive exams", "heartPulse", 7),
+        ("cat-crt", "medical_certificate", "Medical Certificates", "Fitness, leave & clinical certificates", "fileCheck", 8),
+        ("cat-oth", "other", "Other Documents", "Health insurance & other records", "folder", 9),
+    ]
+    existing_cat_slugs = set((await session.scalars(select(RecordCategoryRecord.slug))).all())
+    for cid, slug, name, desc, icon_key, sort_order in p6_categories:
+        if slug not in existing_cat_slugs:
+            session.add(
+                RecordCategoryRecord(
+                    id=cid,
+                    slug=slug,
+                    name=name,
+                    description=desc,
+                    icon_key=icon_key,
+                    sort_order=sort_order,
+                    is_active=True,
+                )
+            )
+    await session.flush()
+
+    existing_att_rec_ids = set(
+        (
+            await session.scalars(
+                select(MedicalRecordAttachmentRecord.record_id).where(
+                    MedicalRecordAttachmentRecord.user_id == DEMO_USER_ID
+                )
+            )
+        ).all()
+    )
+    demo_records = (
+        await session.scalars(
+            select(MedicalRecordEntry).where(MedicalRecordEntry.user_id == DEMO_USER_ID)
+        )
+    ).all()
+    demo_bytes = 0
+    for rec in demo_records:
+        if rec.id not in existing_att_rec_ids:
+            fname = (rec.attachment_label or f"{rec.id}.pdf").split(",")[0].strip()
+            size_b = 3_200_000 if fname.lower().endswith(".pdf") else 1_600_000
+            demo_bytes += size_b
+            session.add(
+                MedicalRecordAttachmentRecord(
+                    id=f"att-{rec.id}-0",
+                    record_id=rec.id,
+                    user_id=DEMO_USER_ID,
+                    storage_path=f"medical-records/users/{DEMO_USER_ID}/records/{rec.id}/{fname}",
+                    original_filename=fname,
+                    mime_type="application/pdf" if fname.lower().endswith(".pdf") else "image/jpeg",
+                    file_size_bytes=size_b,
+                    checksum_sha256="seed-demo",
+                    sort_order=0,
+                )
+            )
+
+    demo_quota = await session.get(PatientStorageQuotaRecord, DEMO_USER_ID)
+    if demo_quota is None and demo_bytes > 0:
+        session.add(
+            PatientStorageQuotaRecord(
+                user_id=DEMO_USER_ID,
+                quota_bytes=250_000_000,
+                active_bytes=demo_bytes,
+            )
         )
 
     existing_rx = await session.scalar(

@@ -31,6 +31,13 @@ async def ensure_phase3_column_compat(engine: AsyncEngine) -> None:
             ("idempotency_key", "VARCHAR(120)", "TEXT NULL"),
             ("updated_at", "DATETIME", "TIMESTAMPTZ NOT NULL DEFAULT NOW()"),
         ],
+        "medical_records": [
+            ("notes", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"),
+            ("tags", "JSON NOT NULL DEFAULT '[]'", "JSONB NOT NULL DEFAULT '[]'::jsonb"),
+            ("status", "VARCHAR(32) NOT NULL DEFAULT 'active'", "TEXT NOT NULL DEFAULT 'active'"),
+            ("is_demo", "BOOLEAN NOT NULL DEFAULT FALSE", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("version", "INTEGER NOT NULL DEFAULT 1", "INTEGER NOT NULL DEFAULT 1"),
+        ],
     }
 
     async with engine.begin() as conn:

@@ -1,9 +1,14 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mediconnect/core/theme/app_theme.dart';
 import 'package:mediconnect/core/utils/date_formatters.dart';
 import 'package:mediconnect/domain/models/medical_record.dart';
+import 'package:mediconnect/features/records/controllers/records_controller.dart';
+import 'package:mediconnect/features/records/presentation/file_save_helper.dart';
 import 'package:mediconnect/features/records/presentation/records_sheets.dart';
 
 class ViewerImageItem {
@@ -28,25 +33,29 @@ class ViewerImageItem {
 
 enum _ImageFitMode { screen, actual, custom }
 
-class ImageDocumentViewerBody extends StatefulWidget {
+class ImageDocumentViewerBody extends ConsumerStatefulWidget {
   const ImageDocumentViewerBody({
     super.key,
     required this.record,
     required this.isOffline,
     required this.constraints,
+    this.initialAttachmentId,
   });
 
   final MedicalRecord record;
   final bool isOffline;
   final BoxConstraints constraints;
+  final String? initialAttachmentId;
 
   @override
-  State<ImageDocumentViewerBody> createState() =>
+  ConsumerState<ImageDocumentViewerBody> createState() =>
       _ImageDocumentViewerBodyState();
 }
 
-class _ImageDocumentViewerBodyState extends State<ImageDocumentViewerBody> {
+class _ImageDocumentViewerBodyState
+    extends ConsumerState<ImageDocumentViewerBody> {
   final _transformController = TransformationController();
+  final Map<String, Uint8List> _byteCache = {};
 
   late List<ViewerImageItem> _images;
   int _selectedIndex = 0;
@@ -61,6 +70,36 @@ class _ImageDocumentViewerBodyState extends State<ImageDocumentViewerBody> {
   void initState() {
     super.initState();
     _images = _buildImages(widget.record);
+    if (widget.initialAttachmentId != null &&
+        widget.initialAttachmentId!.isNotEmpty) {
+      final idx =
+          _images.indexWhere((img) => img.id == widget.initialAttachmentId);
+      if (idx != -1) _selectedIndex = idx;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_images.isNotEmpty) {
+        _prefetchBytes(_images[_selectedIndex]);
+      }
+    });
+  }
+
+  Future<void> _prefetchBytes(ViewerImageItem img) async {
+    if (widget.isOffline || _byteCache.containsKey(img.id)) return;
+    final matches =
+        widget.record.attachments.any((a) => a.id == img.id);
+    if (!matches) return;
+    try {
+      final bytes = await ref
+          .read(recordsControllerProvider.notifier)
+          .downloadAttachmentBytes(
+            recordId: widget.record.id,
+            attachmentId: img.id,
+            purpose: 'view',
+          );
+      if (mounted && bytes.isNotEmpty) {
+        setState(() => _byteCache[img.id] = bytes);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -70,6 +109,21 @@ class _ImageDocumentViewerBodyState extends State<ImageDocumentViewerBody> {
   }
 
   List<ViewerImageItem> _buildImages(MedicalRecord record) {
+    final imgAtts = record.attachments.where((a) => !a.isPdf).toList();
+    if (imgAtts.isNotEmpty) {
+      return [
+        for (var i = 0; i < imgAtts.length; i++)
+          ViewerImageItem(
+            id: imgAtts[i].id,
+            name: imgAtts[i].originalFilename,
+            formatLabel: imgAtts[i].extensionLabel,
+            sizeMb: imgAtts[i].sizeMb.clamp(0.05, 50.0),
+            dimensions: '2048 × 2560 px',
+            isLateralView: i.isOdd,
+          ),
+      ];
+    }
+
     final raw = (record.attachmentLabel ?? '').trim();
     if (raw.isNotEmpty) {
       final parts = raw
@@ -156,6 +210,7 @@ class _ImageDocumentViewerBodyState extends State<ImageDocumentViewerBody> {
       _fitMode = _ImageFitMode.screen;
       _isSwitching = false;
     });
+    _prefetchBytes(_images[target]);
   }
 
   void _resetView() {
@@ -416,9 +471,41 @@ class _ImageDocumentViewerBodyState extends State<ImageDocumentViewerBody> {
       },
     );
     if (confirmed == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Downloaded ${img.name}.')),
-      );
+      try {
+        final hasServerAtt =
+            widget.record.attachments.any((a) => a.id == img.id);
+        final bytes = _byteCache[img.id] ??
+            (hasServerAtt
+                ? await ref
+                    .read(recordsControllerProvider.notifier)
+                    .downloadAttachmentBytes(
+                      recordId: widget.record.id,
+                      attachmentId: img.id,
+                      purpose: 'download',
+                    )
+                : Uint8List(0));
+        if (bytes.isNotEmpty) {
+          await saveBytesToDevice(
+            bytes: bytes,
+            fileName: img.name,
+            mimeType: 'image/${img.formatLabel.toLowerCase()}',
+          );
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Downloaded ${img.name}.')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Could not download ${img.name}: $e'),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        }
+      }
     }
   }
 
@@ -723,6 +810,28 @@ class _ImageDocumentViewerBodyState extends State<ImageDocumentViewerBody> {
   }
 
   Widget _buildImageContent(
+    ViewerImageItem img, {
+    bool compact = false,
+  }) {
+    final realBytes = _byteCache[img.id];
+    if (realBytes != null && realBytes.length > 200) {
+      return RotatedBox(
+        quarterTurns: compact ? 0 : _rotationTurns,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: Image.memory(
+            realBytes,
+            width: compact ? null : 320,
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => _buildSimulatedImageCard(img, compact: compact),
+          ),
+        ),
+      );
+    }
+    return _buildSimulatedImageCard(img, compact: compact);
+  }
+
+  Widget _buildSimulatedImageCard(
     ViewerImageItem img, {
     bool compact = false,
   }) {

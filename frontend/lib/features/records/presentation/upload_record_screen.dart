@@ -337,94 +337,64 @@ class _UploadRecordScreenState extends ConsumerState<UploadRecordScreen> {
 
     setState(() => _savePhase = _SavePhase.uploading);
 
-    final totalCount = _files.isEmpty ? 1 : _files.length;
-    for (int i = 0; i < _files.length; i++) {
-      if (_uploadCancelled) return;
-      if (singleRetryIndex != null && i != singleRetryIndex &&
-          _files[i].state == UploadFileState.uploaded) {
-        continue;
-      }
-      if (_files[i].state == UploadFileState.uploaded) {
-        continue;
-      }
-
-      if (ref.read(dashboardOfflineProvider)) {
-        if (!mounted) return;
-        setState(() => _savePhase = _SavePhase.waitingConnection);
-        return;
-      }
-
-      while (_uploadPaused) {
-        await Future<void>.delayed(const Duration(milliseconds: 120));
-        if (!mounted || _uploadCancelled) return;
-      }
-
-      for (final stepPct in const [0.35, 0.72, 1.0]) {
-        if (!mounted || _uploadCancelled) return;
-        while (_uploadPaused) {
-          await Future<void>.delayed(const Duration(milliseconds: 120));
-          if (!mounted || _uploadCancelled) return;
-        }
-        setState(() {
-          _files[i] = _files[i].copyWith(
-            state: stepPct >= 1.0
-                ? UploadFileState.uploaded
-                : UploadFileState.uploading,
-            progress: stepPct,
-          );
-          final overall =
-              _files.fold<double>(0.0, (sum, f) => sum + f.progress) /
-                  totalCount;
-          _uploadProgress = overall.clamp(0.0, 1.0);
-        });
-        banner.setUploading(
-          title: docTitle,
-          progress: _uploadProgress,
-          sizeSummary:
-              '${_files.length} files • ${_totalSizeMb.toStringAsFixed(1)} MB',
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 120));
-      }
+    if (ref.read(dashboardOfflineProvider)) {
+      if (!mounted) return;
+      setState(() => _savePhase = _SavePhase.waitingConnection);
+      return;
     }
 
-    if (!mounted || _uploadCancelled) return;
-
-    setState(() {
-      _savePhase = _SavePhase.transferred;
-      _uploadProgress = 1.0;
-    });
-    await Future<void>.delayed(const Duration(milliseconds: 180));
-    if (!mounted || _uploadCancelled) return;
-
-    setState(() => _savePhase = _SavePhase.verifying);
-    await Future<void>.delayed(const Duration(milliseconds: 220));
-    if (!mounted || _uploadCancelled) return;
-
-    setState(() => _savePhase = _SavePhase.finalizing);
-
     try {
-      final notesText = _notesController.text.trim();
-      final specialtyText = _specialtyController.text.trim();
-      final specPrefix =
-          specialtyText.isEmpty ? '' : '[$specialtyText] ';
-      final tagSuffix = _tags.isEmpty ? '' : ' • Tags: ${_tags.join(', ')}';
-      final finalSummary = (notesText.length >= 5
-              ? '$specPrefix$notesText$tagSuffix'
-              : '${specPrefix}Uploaded ${_files.map((f) => f.name).join(', ')}$tagSuffix')
-          .trim();
+      final totalCount = _files.isEmpty ? 1 : _files.length;
+      final payloads = List.generate(_files.length, (i) {
+        final f = _files[i];
+        return UploadAttachmentPayload(
+          clientAttachmentId: f.id,
+          fileName: f.name,
+          mimeType: f.isPdf ? 'application/pdf' : 'image/jpeg',
+          bytes: f.resolveUploadBytes(),
+          displayOrder: i,
+        );
+      });
 
-      final created = await ref.read(recordsControllerProvider.notifier).addRecord(
+      final submissionId =
+          'sub-${DateTime.now().millisecondsSinceEpoch}-${docTitle.hashCode}';
+      final created = await ref
+          .read(recordsControllerProvider.notifier)
+          .uploadAndFinalizeRecord(
+            clientSubmissionId: submissionId,
             title: docTitle.length < 3 ? '$docTitle Record' : docTitle,
             category: _category,
-            providerName: _providerController.text.trim().isEmpty
-                ? 'Self Uploaded'
-                : _providerController.text.trim(),
-            facilityName: _facilityController.text.trim().isEmpty
-                ? 'Patient Uploaded'
-                : _facilityController.text.trim(),
-            recordedDate: _recordedDate,
-            summary: finalSummary,
-            attachmentLabel: _files.isNotEmpty ? _files.first.name : null,
+            recordDate: _recordedDate,
+            doctorName: _providerController.text.trim(),
+            facilityName: _facilityController.text.trim(),
+            notes: _notesController.text.trim(),
+            tags: List<String>.from(_tags),
+            attachments: payloads,
+            onProgress: (fileIndex, totalFiles, fileProgress) {
+              if (!mounted || _uploadCancelled) return;
+              final idx = (fileIndex - 1).clamp(0, _files.length - 1);
+              setState(() {
+                _files[idx] = _files[idx].copyWith(
+                  state: fileProgress >= 1.0
+                      ? UploadFileState.uploaded
+                      : UploadFileState.uploading,
+                  progress: fileProgress,
+                );
+                final overall =
+                    _files.fold<double>(0.0, (sum, f) => sum + f.progress) /
+                        totalCount;
+                _uploadProgress = overall.clamp(0.0, 1.0);
+                if (fileIndex >= totalFiles && fileProgress >= 1.0) {
+                  _savePhase = _SavePhase.finalizing;
+                }
+              });
+              banner.setUploading(
+                title: docTitle,
+                progress: _uploadProgress,
+                sizeSummary:
+                    '${_files.length} files • ${_totalSizeMb.toStringAsFixed(1)} MB',
+              );
+            },
           );
       banner.dismiss();
       if (!mounted) return;
@@ -447,7 +417,7 @@ class _UploadRecordScreenState extends ConsumerState<UploadRecordScreen> {
         if (_files.isNotEmpty) {
           _files[_files.length - 1] = _files.last.copyWith(
             state: UploadFileState.failed,
-            errorMessage: "Upload couldn't be completed.",
+            errorMessage: e.message,
           );
         }
       });

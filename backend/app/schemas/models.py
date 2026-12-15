@@ -463,6 +463,16 @@ class MedicalRecordUpdate(BaseModel):
     attachment_label: str | None = Field(default=None, max_length=200)
 
 
+class RecordAttachmentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    original_filename: str
+    mime_type: str
+    file_size_bytes: int
+    sort_order: int = 0
+
+
 class MedicalRecordOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -476,6 +486,16 @@ class MedicalRecordOut(BaseModel):
     summary: str
     findings: list[RecordFindingSchema] = Field(default_factory=list)
     attachment_label: str | None = None
+    notes: str = ""
+    tags: list[str] = Field(default_factory=list)
+    status: str = "active"
+    is_demo: bool = False
+    version: int = 1
+    attachment_count: int = 0
+    total_size_bytes: int = 0
+    attachments: list[RecordAttachmentOut] = Field(default_factory=list)
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 class ConsultationMessageCreate(BaseModel):

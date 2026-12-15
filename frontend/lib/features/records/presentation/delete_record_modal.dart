@@ -163,10 +163,9 @@ class _DeleteRecordModalBodyState
     });
 
     try {
-      await Future<void>.delayed(const Duration(milliseconds: 350));
       await widget.ref
           .read(recordsControllerProvider.notifier)
-          .deleteRecord(widget.record.id);
+          .deleteRecordAsync(widget.record.id);
       if (!mounted) return;
       setState(() => _stage = _DeleteModalStage.removed);
     } on AppException catch (e) {

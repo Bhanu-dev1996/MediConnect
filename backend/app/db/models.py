@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     Float,
@@ -330,6 +331,11 @@ class MedicalRecordEntry(Base):
     summary: Mapped[str] = mapped_column(Text)
     findings: Mapped[list[dict]] = mapped_column(JSON, default=list)
     attachment_label: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(32), default="active", index=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
@@ -762,3 +768,137 @@ class AppFeedbackRecord(Base):
     device_info: Mapped[dict] = mapped_column(JSON, default=dict)
     screenshots: Mapped[list[dict]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class RecordCategoryRecord(Base):
+    __tablename__ = "record_categories"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    slug: Mapped[str] = mapped_column(String(48), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    description: Mapped[str] = mapped_column(Text, default="")
+    icon_key: Mapped[str] = mapped_column(String(48), default="fileText")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class MedicalRecordAttachmentRecord(Base):
+    __tablename__ = "medical_record_attachments"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    record_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("medical_records.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    storage_path: Mapped[str] = mapped_column(String(320), unique=True)
+    original_filename: Mapped[str] = mapped_column(String(240))
+    mime_type: Mapped[str] = mapped_column(String(96), default="application/pdf")
+    file_size_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    checksum_sha256: Mapped[str] = mapped_column(String(64), default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class RecordUploadSessionRecord(Base):
+    __tablename__ = "record_upload_sessions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "client_submission_id", name="uq_upload_session_client"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    client_submission_id: Mapped[str] = mapped_column(String(120))
+    record_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    expected_attachment_count: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(32), default="created", index=True)
+    reserved_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    cleanup_status: Mapped[str] = mapped_column(String(32), default="none")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class RecordUploadFileRecord(Base):
+    __tablename__ = "record_upload_files"
+    __table_args__ = (
+        UniqueConstraint("session_id", "client_attachment_id", name="uq_upload_file_client"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    session_id: Mapped[str] = mapped_column(
+        String(48), ForeignKey("record_upload_sessions.id", ondelete="CASCADE"), index=True
+    )
+    client_attachment_id: Mapped[str] = mapped_column(String(120))
+    file_name: Mapped[str] = mapped_column(String(240))
+    mime_type: Mapped[str] = mapped_column(String(96), default="application/pdf")
+    file_size_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    storage_path: Mapped[str] = mapped_column(String(320))
+    checksum_sha256: Mapped[str] = mapped_column(String(64), default="")
+    display_order: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(32), default="staged")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class MedicalRecordDeletionRequestRecord(Base):
+    __tablename__ = "medical_record_deletion_requests"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    record_id: Mapped[str] = mapped_column(String(36), index=True)
+    record_title: Mapped[str] = mapped_column(String(180), default="")
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    staged_documents: Mapped[int] = mapped_column(Integer, default=0)
+    deleted_documents: Mapped[int] = mapped_column(Integer, default=0)
+    remaining_documents: Mapped[int] = mapped_column(Integer, default=0)
+    staged_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    released_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    remaining_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MedicalRecordDeletionFileRecord(Base):
+    __tablename__ = "medical_record_deletion_files"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=_uuid)
+    request_id: Mapped[str] = mapped_column(
+        String(48), ForeignKey("medical_record_deletion_requests.id", ondelete="CASCADE"), index=True
+    )
+    storage_path: Mapped[str] = mapped_column(String(320))
+    file_name: Mapped[str] = mapped_column(String(240))
+    file_size_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    cleanup_status: Mapped[str] = mapped_column(String(32), default="pending")
+    retry_count: Mapped[int] = mapped_column(Integer, default=0)
+    confirmed_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PatientStorageQuotaRecord(Base):
+    __tablename__ = "patient_storage_quotas"
+
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True
+    )
+    quota_bytes: Mapped[int] = mapped_column(BigInteger, default=250_000_000)
+    active_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    pending_cleanup_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    staged_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    reserved_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    last_reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )

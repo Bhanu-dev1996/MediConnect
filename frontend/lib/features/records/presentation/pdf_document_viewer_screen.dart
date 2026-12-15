@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +10,7 @@ import 'package:mediconnect/core/utils/date_formatters.dart';
 import 'package:mediconnect/domain/models/medical_record.dart';
 import 'package:mediconnect/features/home/controllers/home_dashboard_providers.dart';
 import 'package:mediconnect/features/records/controllers/records_controller.dart';
+import 'package:mediconnect/features/records/presentation/file_save_helper.dart';
 import 'package:mediconnect/features/records/presentation/image_document_viewer_body.dart';
 import 'package:mediconnect/features/records/presentation/records_sheets.dart';
 
@@ -17,9 +20,11 @@ class RecordDocumentViewerScreen extends ConsumerStatefulWidget {
   const RecordDocumentViewerScreen({
     super.key,
     required this.recordId,
+    this.initialAttachmentId,
   });
 
   final String recordId;
+  final String? initialAttachmentId;
 
   @override
   ConsumerState<RecordDocumentViewerScreen> createState() =>
@@ -44,6 +49,46 @@ class _RecordDocumentViewerScreenState
   bool _showTabletSidebar = true;
   bool _isOpeningStages = true;
   int _openStageStep = 0;
+  Uint8List? _fetchedPdfBytes;
+  String? _loadedAttachmentId;
+  String? _downloadError;
+
+  RecordAttachment? _resolveActiveAttachment(MedicalRecord record) {
+    if (record.attachments.isEmpty) return null;
+    if (widget.initialAttachmentId != null &&
+        widget.initialAttachmentId!.isNotEmpty) {
+      for (final a in record.attachments) {
+        if (a.id == widget.initialAttachmentId) return a;
+      }
+    }
+    return record.attachments.first;
+  }
+
+  Future<void> _fetchActiveAttachmentBytes(MedicalRecord record) async {
+    final att = _resolveActiveAttachment(record);
+    if (att == null) return;
+    if (_loadedAttachmentId == att.id && _fetchedPdfBytes != null) return;
+    _loadedAttachmentId = att.id;
+    try {
+      final bytes = await ref
+          .read(recordsControllerProvider.notifier)
+          .downloadAttachmentBytes(
+            recordId: record.id,
+            attachmentId: att.id,
+            purpose: 'view',
+          );
+      if (!mounted) return;
+      setState(() {
+        _fetchedPdfBytes = bytes;
+        _downloadError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _downloadError = e.toString();
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -75,6 +120,10 @@ class _RecordDocumentViewerScreenState
   }
 
   bool _isImageRecord(MedicalRecord record) {
+    final activeAtt = _resolveActiveAttachment(record);
+    if (activeAtt != null) {
+      return !activeAtt.isPdf;
+    }
     final label = (record.attachmentLabel ?? '').trim().toLowerCase();
     final first = label.split(',').first.trim();
     if (first.endsWith('.jpg') ||
@@ -481,9 +530,40 @@ class _RecordDocumentViewerScreenState
       },
     );
     if (confirmed == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Downloaded $fileName.')),
-      );
+      try {
+        final att = _resolveActiveAttachment(record);
+        final bytes = _fetchedPdfBytes ??
+            (att != null
+                ? await ref
+                    .read(recordsControllerProvider.notifier)
+                    .downloadAttachmentBytes(
+                      recordId: record.id,
+                      attachmentId: att.id,
+                      purpose: 'download',
+                    )
+                : Uint8List(0));
+        if (bytes.isNotEmpty) {
+          await saveBytesToDevice(
+            bytes: bytes,
+            fileName: fileName,
+            mimeType: 'application/pdf',
+          );
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Downloaded $fileName.')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Could not download $fileName: $e'),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        }
+      }
     }
   }
 
@@ -1105,6 +1185,39 @@ class _RecordDocumentViewerScreenState
 
                 final isImg = _isImageRecord(record);
 
+                if (!isOffline &&
+                    !isImg &&
+                    _resolveActiveAttachment(record) != null &&
+                    _loadedAttachmentId != _resolveActiveAttachment(record)!.id) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    _fetchActiveAttachmentBytes(record);
+                  });
+                }
+
+                if (_downloadError != null && !isImg && !isOffline) {
+                  return _buildStateScreen(
+                    icon: LucideIcons.triangleAlert,
+                    title: "Couldn't open document",
+                    body: _downloadError!,
+                    primaryLabel: 'Try Again',
+                    onPrimary: () {
+                      setState(() {
+                        _loadedAttachmentId = null;
+                        _downloadError = null;
+                      });
+                      _fetchActiveAttachmentBytes(record);
+                    },
+                    secondaryLabel: 'Back to Record',
+                    onSecondary: () =>
+                        context.go('/records/${widget.recordId}'),
+                    isDark: isDark,
+                    primaryColor: primaryColor,
+                    borderColor: borderColor,
+                    subtleText: subtleText,
+                    textTheme: textTheme,
+                  );
+                }
+
                 if (_isOpeningStages && !isOffline) {
                   final (stageTitle, stageSub, stageIcon) = switch (_openStageStep) {
                     0 => (
@@ -1148,6 +1261,7 @@ class _RecordDocumentViewerScreenState
                     record: record,
                     isOffline: isOffline,
                     constraints: constraints,
+                    initialAttachmentId: widget.initialAttachmentId,
                   );
                 }
 
